@@ -23,7 +23,7 @@ Appwrite schema and buckets are managed with the Appwrite CLI against `appwrite.
 ```bash
 appwrite login
 appwrite push settings   # auth methods
-appwrite push tables     # 23 tables
+appwrite push tables     # 24 tables
 appwrite push buckets    # nominee photos, templates, fonts, flyers, organization logos
 ```
 

@@ -225,16 +225,19 @@ export async function setEventStatus(ctx: TenantContext, eventId: string, to: Ev
   }
 
   // closedAt starts the 90-day retention clock (decision #28, `retention-server.ts`).
+  // Public nominations are taken only before voting starts (decision #5): going live closes them.
+  const closeNominations = event.nominationsOpen === true && to !== 'draft' && to !== 'scheduled'
   const updated = await updateTenantDocument<EventDoc>(ctx, APPWRITE.TABLES.EVENTS, eventId, {
     status: to,
     ...(to === 'closed' ? { closedAt: new Date().toISOString() } : {}),
+    ...(closeNominations ? { nominationsOpen: false } : {}),
   })
   await writeAuditLog({
     actorId: ctx.userId,
     organizationId: ctx.organizationId,
     action: `event.${to}`,
     target: `events/${eventId}`,
-    metadata: { from: event.status },
+    metadata: { from: event.status, ...(closeNominations ? { nominationsClosed: true } : {}) },
   })
   return updated
 }

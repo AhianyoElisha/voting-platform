@@ -1106,5 +1106,47 @@
         ]
       }
     ]
+  },
+  "nominations": {
+    "public": {
+      "title": "Nominate someone",
+      "helper": "Know someone who deserves it? Nominate them. The organizer reviews every nomination before anyone is added."
+    },
+    "form": {
+      "category": "Category",
+      "nomineeName": "Nominee's name",
+      "reason": "Why are you nominating them?",
+      "nominatorName": "Your name",
+      "nominatorPhone": "Your phone number",
+      "phoneNotice": "Your number is used only so the organizer can reach you about this nomination.",
+      "submit": "Send nomination",
+      "submitting": "Sending…",
+      "thanks": "Thank you for nominating {{name}}.",
+      "thanksBody": "The organizer will review it. Approved nominees appear on this page.",
+      "another": "Nominate someone else"
+    },
+    "panel": {
+      "title": "Public nominations",
+      "open": "Open",
+      "closed": "Closed",
+      "openAction": "Open nominations",
+      "close": "Close nominations",
+      "helper": "While open, anyone can nominate from the event's public page once the event is scheduled. Nominations close automatically when voting starts.",
+      "afterStart": "Voting has started, so nominations can no longer be opened.",
+      "empty": "No nominations waiting.",
+      "count_one": "{{count}} nomination",
+      "count_other": "{{count}} nominations",
+      "possibleDuplicate": "A nominee with this name exists",
+      "reasons": "Reasons and nominators",
+      "nameAs": "Name as it will appear",
+      "approve": "Approve",
+      "reject": "Reject",
+      "rejectConfirm": "Reject every nomination of {{name}} in this category? This cannot be undone.",
+      "afterApprove": "Approving adds the nominee to the category with a voting code. Then add their email and photo below.",
+      "decided_one": "{{count}} decided",
+      "decided_other": "{{count}} decided",
+      "approvedAs": "approved as {{name}}",
+      "rejected": "rejected"
+    }
   }
 }

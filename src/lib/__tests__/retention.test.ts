@@ -8,7 +8,14 @@ vi.mock('../appwrite-server', () => ({
 }))
 
 import { maskPhone } from '../phone'
-import { ERASED, erasePersonalData, eventClosedAt, isDueForErasure, redactRawCallback } from '../retention-server'
+import {
+  ERASED,
+  erasePersonalData,
+  eventClosedAt,
+  isAbandonedForErasure,
+  isDueForErasure,
+  redactRawCallback,
+} from '../retention-server'
 
 process.env.APPWRITE_DATABASE_ID = 'voteapp'
 const DAY = 24 * 60 * 60 * 1000
@@ -135,9 +142,27 @@ describe('erasePersonalData', () => {
       status: 'used',
       qrToken: 'tok',
     })
+    fake.seed('nominations', {
+      $id: 'nm1',
+      organizationId: 'org1',
+      eventId: 'ev_due',
+      categoryId: 'cat1',
+      nomineeName: 'Yaw Boateng',
+      nameKey: 'yaw boateng',
+      reason: 'Hall week',
+      nominatorName: 'Kofi Mensah',
+      nominatorPhone: '233551234567',
+      status: 'approved',
+    })
 
     const totals = await erasePersonalData({ now: at(91) })
-    expect(totals).toMatchObject({ events: 1, payments: 2, tickets: 1 })
+    expect(totals).toMatchObject({ events: 1, payments: 2, tickets: 1, nominations: 1 })
+    expect(fake.dump('nominations')[0]).toMatchObject({
+      nominatorName: null,
+      nominatorPhone: null,
+      nomineeName: 'Yaw Boateng',
+      status: 'approved',
+    })
 
     const p1 = fake.dump('payments').find((p) => p.$id === 'p1')!
     expect(p1).toMatchObject({ payerPhone: ERASED, payerEmail: null, payerName: null, amount: 1000, quantity: 10 })
@@ -215,5 +240,70 @@ describe('erasePersonalData', () => {
     })
     expect((await erasePersonalData({ now })).ussdSessions).toBe(1)
     expect(fake.dump('ussd_sessions').map((s) => s.$id)).toEqual(['fresh'])
+  })
+})
+
+describe('events that never ran', () => {
+  const ENDS = '2026-08-01T12:00:00.000Z'
+  function seedNomination(id: string, eventId: string, fields: Record<string, unknown> = {}) {
+    fake.seed('nominations', {
+      $id: id,
+      organizationId: 'org1',
+      eventId,
+      categoryId: 'cat1',
+      nomineeName: 'Yaw Boateng',
+      nameKey: 'yaw boateng',
+      reason: 'Hall week',
+      nominatorName: 'Kofi Mensah',
+      nominatorPhone: '233551234567',
+      status: 'pending',
+      ...fields,
+    })
+  }
+
+  test('isAbandonedForErasure: draft or scheduled, 90 days past the end time and the last edit', () => {
+    const ev = { status: 'scheduled' as const, endsAt: ENDS, $updatedAt: ENDS }
+    expect(isAbandonedForErasure(ev, at(89))).toBe(false)
+    expect(isAbandonedForErasure(ev, at(90))).toBe(true)
+    expect(isAbandonedForErasure({ ...ev, status: 'draft' }, at(91))).toBe(true)
+    expect(isAbandonedForErasure({ ...ev, status: 'live' }, at(200))).toBe(false)
+    expect(isAbandonedForErasure({ ...ev, $updatedAt: at(30).toISOString() }, at(91))).toBe(false)
+  })
+
+  test('erases only the nominators, leaves the event unmarked, audits once, and is idempotent', async () => {
+    seedEvent('ev_old', { status: 'scheduled', closedAt: null, endsAt: ENDS, $updatedAt: ENDS })
+    seedEvent('ev_recent', { status: 'scheduled', closedAt: null, endsAt: at(60).toISOString(), $updatedAt: ENDS })
+    seedNomination('nm_old', 'ev_old')
+    seedNomination('nm_recent', 'ev_recent')
+
+    const totals = await erasePersonalData({ now: at(91) })
+    expect(totals).toMatchObject({ events: 0, abandonedEvents: 1, nominations: 1 })
+    const byId = (id: string) => fake.dump('nominations').find((n) => n.$id === id)!
+    expect(byId('nm_old')).toMatchObject({ nominatorName: null, nominatorPhone: null, nomineeName: 'Yaw Boateng' })
+    expect(byId('nm_recent')).toMatchObject({ nominatorPhone: '233551234567' })
+
+    const event = fake.dump('events').find((e) => e.$id === 'ev_old')!
+    expect(event).toMatchObject({ status: 'scheduled', personalDataErasedAt: null })
+    const audit = fake.dump('audit_logs')
+    expect(audit).toHaveLength(1)
+    expect(audit[0]).toMatchObject({ action: 'event.nominators_erased', actorId: 'system', target: 'events/ev_old' })
+
+    // Nothing left to erase: the next run neither touches nor audits it again.
+    expect(await erasePersonalData({ now: at(92) })).toMatchObject({ abandonedEvents: 0, nominations: 0 })
+    expect(fake.dump('audit_logs')).toHaveLength(1)
+  })
+
+  test('an abandoned event that runs and closes later is still erased in full', async () => {
+    seedEvent('ev_late', { status: 'scheduled', closedAt: null, endsAt: ENDS, $updatedAt: ENDS })
+    seedNomination('nm_1', 'ev_late')
+    await erasePersonalData({ now: at(91) })
+    fake.seed('events', {
+      ...fake.dump('events').find((e) => e.$id === 'ev_late')!,
+      $id: 'ev_late',
+      status: 'closed',
+      closedAt: at(100).toISOString(),
+    })
+    seedPayment('p_late', 'ev_late')
+    expect(await erasePersonalData({ now: at(191) })).toMatchObject({ events: 1, payments: 1 })
   })
 })

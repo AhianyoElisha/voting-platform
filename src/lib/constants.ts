@@ -30,6 +30,7 @@ export const APPWRITE = {
     PAYOUT_LOCKS: 'payout_locks',
     TEAM_INVITES: 'team_invites',
     RATE_LIMITS: 'rate_limits',
+    NOMINATIONS: 'nominations',
   },
 
   BUCKETS: {

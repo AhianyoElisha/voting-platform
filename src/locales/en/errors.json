@@ -202,5 +202,20 @@
   "account": {
     "nameTooShort": "Enter your name (at least 2 characters).",
     "nameTooLong": "That name is too long (120 characters at most)."
+  },
+  "nomination": {
+    "notFound": "This event is not taking nominations.",
+    "nominationsClosed": "Nominations for this event are closed.",
+    "categoryNotInEvent": "Choose one of this event's categories.",
+    "nameTooShort": "Enter the nominee's name.",
+    "nameTooLong": "That name is too long.",
+    "reasonTooShort": "Say briefly why you are nominating them.",
+    "reasonTooLong": "Keep the reason under 500 characters.",
+    "nominatorNameInvalid": "Enter your own name.",
+    "phoneInvalid": "Enter a valid Ghanaian mobile number.",
+    "cannotOpen": "Nominations can only be opened before voting starts.",
+    "groupNotFound": "These nominations have already been decided. Refresh the page.",
+    "eventClosed": "This event is closed.",
+    "rateLimited": "Too many nominations. Try again in a little while."
   }
 }

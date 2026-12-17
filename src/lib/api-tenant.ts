@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { TenantMismatchError, type TenantContext } from './db'
 import { EventError } from './events-server'
 import { getTranslations } from './i18n-server'
+import { NominationError } from './nominations'
 import { NomineeError } from './nominees-server'
 import { RoundError } from './rounds-server'
 import { ForbiddenError, NotAMemberError, requireTenantContext } from './tenant'
@@ -45,6 +46,10 @@ export function domainErrorResponse(err: unknown, t: (key: string) => string, ta
   if (err instanceof NomineeError) {
     const status = err.problem === 'notInEvent' ? 404 : err.problem === 'emailLocked' ? 409 : 400
     return NextResponse.json({ error: t(`errors:nominee.${err.problem}`), code: err.problem }, { status })
+  }
+  if (err instanceof NominationError) {
+    const status = err.problem === 'notFound' || err.problem === 'groupNotFound' ? 404 : 400
+    return NextResponse.json({ error: t(`errors:nomination.${err.problem}`), code: err.problem }, { status })
   }
   console.error(`[${tag}] Error:`, err)
   return NextResponse.json({ error: t('errors:auth.unknown') }, { status: 500 })

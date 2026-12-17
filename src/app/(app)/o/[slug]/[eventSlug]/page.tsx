@@ -1,3 +1,4 @@
+import NominationForm from '@/components/nominations/NominationForm'
 import BrandBand from '@/components/organization/BrandBand'
 import PhotoAvatar from '@/components/PhotoAvatar'
 import TicketBuyForm from '@/components/tickets/TicketBuyForm'
@@ -6,6 +7,7 @@ import { APPWRITE } from '@/lib/constants'
 import { getOrganizationBySlug, listTenantDocuments, type TenantContext } from '@/lib/db'
 import { getTranslations } from '@/lib/i18n-server'
 import { formatPesewas } from '@/lib/money'
+import { acceptsNominations } from '@/lib/nominations-server'
 import { isMockProviderActive } from '@/lib/payments'
 import { focusOf } from '@/lib/photo-focus'
 import { isPublicEvent } from '@/lib/public-events'
@@ -141,6 +143,18 @@ export default async function PublicEventPage({ params }: Props) {
           </div>
         </div>
       </header>
+
+      {acceptsNominations(event) && categories.documents.length > 0 && (
+        <section className="mt-12 max-w-xl space-y-4">
+          <h2 className="section-title">{t('web:nominations.public.title')}</h2>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">{t('web:nominations.public.helper')}</p>
+          <NominationForm
+            orgSlug={organization.slug}
+            eventSlug={event.slug}
+            categories={categories.documents.map((c) => ({ id: c.$id, name: c.name }))}
+          />
+        </section>
+      )}
 
       <div className="mt-12 space-y-12">
         {categories.documents.map((category) => (

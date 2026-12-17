@@ -82,6 +82,8 @@ export interface EventDoc extends TenantDoc {
   closedAt?: string | null
   /** When the 90-day erasure of payers' and buyers' details ran (decision #28, `retention-server.ts`). */
   personalDataErasedAt?: string | null
+  /** Public nominations open (PRD 5.2, decision #5); only before voting starts, closed when the event goes live. */
+  nominationsOpen?: boolean
 }
 
 export const ROUND_STATUSES = ['pending', 'live', 'closed'] as const
@@ -345,4 +347,27 @@ export interface TeamInviteDoc extends TenantDoc {
   status: 'pending' | 'accepted' | 'revoked'
   acceptedBy: string | null
   acceptedAt: string | null
+}
+
+// ─── Public nominations (PRD 5.2, decision #5) ─────────────────
+
+export const NOMINATION_STATUSES = ['pending', 'approved', 'rejected'] as const
+export type NominationStatus = (typeof NOMINATION_STATUSES)[number]
+
+export interface NominationDoc extends TenantDoc {
+  eventId: string
+  categoryId: string
+  /** As the nominator typed it. */
+  nomineeName: string
+  /** `nominationNameKey(nomineeName)`: repeated nominations of one name group on it. */
+  nameKey: string
+  reason: string
+  /** Personal data: null once erased, 90 days after the event closes (#28). */
+  nominatorName: string | null
+  nominatorPhone: string | null
+  status: NominationStatus
+  decidedBy: string | null
+  decidedAt: string | null
+  /** The nominee an approval created or linked to. */
+  nomineeId: string | null
 }

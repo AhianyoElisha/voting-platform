@@ -3,6 +3,7 @@ import FreeVotesControl from '@/components/events/FreeVotesControl'
 import InviteButton from '@/components/events/InviteButton'
 import NomineeEditControl from '@/components/events/NomineeEditControl'
 import FlyerPanel from '@/components/flyer/FlyerPanel'
+import NominationsPanel from '@/components/nominations/NominationsPanel'
 import TiersPanel from '@/components/tickets/TiersPanel'
 import { freeVotesEnabledOnPlatform } from '@/lib/constants'
 import { TenantMismatchError } from '@/lib/db'
@@ -13,6 +14,8 @@ import { listTemplates } from '@/lib/flyer/templates-server'
 import { canGrantFreeVotes, listFreeVoteGrants } from '@/lib/free-votes-server'
 import { getTranslations } from '@/lib/i18n-server'
 import { formatPesewas } from '@/lib/money'
+import { nominationNameKey } from '@/lib/nominations'
+import { canOpenNominations, listNominationGroups } from '@/lib/nominations-server'
 import { listCategories, listNominees } from '@/lib/nominees-server'
 import { resolveWorkspace } from '@/lib/page-tenant'
 import { maskPhone } from '@/lib/phone'
@@ -44,11 +47,12 @@ export default async function EventDetailPage({ params }: Props) {
     if (err instanceof TenantMismatchError || (err as { code?: number })?.code === 404) notFound()
     throw err
   }
-  const [categories, nominees, rounds, figures] = await Promise.all([
+  const [categories, nominees, rounds, figures, nominationGroups] = await Promise.all([
     listCategories(ctx, eventId),
     listNominees(ctx, eventId),
     listRounds(ctx, eventId),
     eventFigures(ctx, eventId),
+    listNominationGroups(ctx, eventId),
   ])
   const tallies = await Promise.all(rounds.map(async (round) => ({ round, rows: await tallyForRound(ctx, round.$id) })))
   const [templates, flyers, tiers, tickets, tFigures] = await Promise.all([
@@ -151,6 +155,23 @@ export default async function EventDetailPage({ params }: Props) {
           <EventStatusControls orgId={organization.$id} event={event} canManage={manager} />
         </div>
       </div>
+
+      {(open || nominationGroups.length > 0) && (
+        <section className="space-y-4">
+          <h2 className="section-title">{t('web:nominations.panel.title')}</h2>
+          <NominationsPanel
+            orgId={organization.$id}
+            eventId={event.$id}
+            canOpen={canOpenNominations(event)}
+            open={event.nominationsOpen === true}
+            canManage={manager && open}
+            categories={categories.map((c) => ({ id: c.$id, name: c.name }))}
+            groups={nominationGroups}
+            existingKeys={nominees.map((n) => `${n.categoryId}:${nominationNameKey(n.name)}`)}
+            nomineeNames={Object.fromEntries(nominees.map((n) => [n.$id, n.name]))}
+          />
+        </section>
+      )}
 
       <section className="space-y-4">
         <h2 className="section-title">{t('web:events.results.title')}</h2>

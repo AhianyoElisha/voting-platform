@@ -90,6 +90,11 @@ export interface CreateNomineeInput {
   /** Needed to invite the nominee to the portal; optional at creation. */
   email?: string
   isMorale?: boolean
+  /**
+   * A fixed row id instead of a random one, so a retried creation collides
+   * rather than duplicating (approving a public nomination group).
+   */
+  documentId?: string
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -157,23 +162,28 @@ export async function createNominee(
   for (let attempt = 0; attempt < 3 && !nominee; attempt++) {
     const code = await allocateNomineeCode(isNomineeCodeTaken)
     try {
-      nominee = await createTenantDocument<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, {
-        eventId: event.$id,
-        categoryId: category.$id,
-        name,
-        code,
-        photoUrl: null,
-        bio,
-        status: 'active',
-        isMorale,
-        userId: null,
-        profileCompletedAt: null,
-        email,
-        inviteTokenHash: null,
-        inviteExpiresAt: null,
-        inviteSentAt: null,
-        claimedAt: null,
-      })
+      nominee = await createTenantDocument<NomineeDoc>(
+        ctx,
+        APPWRITE.TABLES.NOMINEES,
+        {
+          eventId: event.$id,
+          categoryId: category.$id,
+          name,
+          code,
+          photoUrl: null,
+          bio,
+          status: 'active',
+          isMorale,
+          userId: null,
+          profileCompletedAt: null,
+          email,
+          inviteTokenHash: null,
+          inviteExpiresAt: null,
+          inviteSentAt: null,
+          claimedAt: null,
+        },
+        input.documentId
+      )
     } catch (err) {
       if (!isConflict(err)) throw err
     }
