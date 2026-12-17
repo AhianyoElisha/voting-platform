@@ -5,6 +5,11 @@ import { currentVotePrices, listDirectoryEvents } from '@/lib/public-events-serv
 import { Heading } from '@/shared/Heading'
 import { Metadata } from 'next'
 
+// Read from Appwrite on every request: without this Next.js prerenders the
+// page at build time, freezing the directory at deploy and making every build
+// depend on Appwrite being reachable.
+export const dynamic = 'force-dynamic'
+
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getTranslations()
   return { title: t('web:directory.title'), description: t('web:directory.description') }
