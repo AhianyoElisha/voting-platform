@@ -32,7 +32,7 @@ Entities are **Appwrite Database collections** (decided 2026-10-14, see `ARCHITE
 - **UssdSession**: id, sessionId (from the aggregator, unique), phone (from the aggregator, never typed), network, state (JSON, the menu state), lastStep, status (`active` | `released`), expiresAt (3 minutes after the last step). Built 2026-10-14 (`ussd_sessions` table).
 
 ### Ticketing
-- **TicketTier**: id, eventId, organizationId, name, price (pesewas), quantityAvailable (null = unlimited), quantitySold (cached counter), salesStart, salesEnd, status (`active` | `hidden`), order. Built 2026-10-14 (`ticket_tiers` table).
+- **TicketTier**: id, eventId, organizationId, name, price (pesewas, always above zero: no free tickets, decided 2026-12-17), quantityAvailable (null = unlimited), quantitySold (cached counter), salesStart, salesEnd, status (`active` | `hidden`), order. Built 2026-10-14 (`ticket_tiers` table).
 - **Ticket**: id (`tk_<paymentId>_<n>`, so a replayed confirmation collides), tierId, eventId, organizationId, paymentId, buyerName, buyerPhone, buyerEmail, qrToken (signed, unique), status (`valid` | `used` | `cancelled`), usedAt, scannedBy, emailSentAt. Built 2026-10-14 (`tickets` table).
 - **TicketScan**: id = the ticket id, organizationId, eventId, ticketId, scannedBy. Created inside the scan transaction; its id collision is what makes `valid → used` atomic. Built 2026-10-14 (`ticket_scans` table).
   - The QR code encodes a signed token (e.g. HMAC of ticket id), never the bare id, so tickets can't be forged by guessing ids.

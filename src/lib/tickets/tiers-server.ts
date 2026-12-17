@@ -13,7 +13,7 @@ import type { EventDoc, PaymentDoc, TicketDoc, TicketTierDoc } from '../types'
 
 /** Ticket tiers (PRD 5.4b). Prices in pesewas; forms send cedis and convert here. */
 export type TierProblem =
-  'nameTooShort' | 'nameTooLong' | 'priceInvalid' | 'quantityInvalid' | 'datesInvalid' | 'eventClosed'
+  'nameTooShort' | 'nameTooLong' | 'priceInvalid' | 'priceZero' | 'quantityInvalid' | 'datesInvalid' | 'eventClosed'
 
 export class TierError extends Error {
   constructor(public readonly problem: TierProblem) {
@@ -51,9 +51,9 @@ export function normalizeTierInput(
       throw err
     }
   }
-  // Free tickets are a separate feature (like free votes, OPEN_QUESTIONS #7): a zero price would send
-  // a zero debit to the provider and issue a ticket no payment confirmed.
-  if (price <= 0) throw new TierError('priceInvalid')
+  // No free tickets (decided 2026-12-17): every ticket comes from a confirmed payment, and a zero
+  // price would send a zero debit to the provider.
+  if (price <= 0) throw new TierError('priceZero')
   const q = input.quantityAvailable
   if (q !== null && q !== undefined && (!Number.isInteger(q) || q < 0 || q > 1_000_000))
     throw new TierError('quantityInvalid')

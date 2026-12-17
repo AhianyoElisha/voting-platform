@@ -98,6 +98,7 @@ A multi-tenant voting platform that matches the standard feature set (web and US
 - On confirmed payment the buyer receives an **email with a QR code**. Staff scan the QR code at the entrance; no serial number or ID check is needed.
 - Scanning marks the ticket as used so it cannot be reused.
 - One purchase buys 1 to 20 tickets (decided 2026-12-17; built).
+- There are no free tickets: every tier has a price above zero, and every ticket comes from a confirmed payment (decided 2026-12-17; built).
 - Ticket revenue is split like vote revenue (platform share and organizer share).
 - *Built 2026-10-14 for the web path. The QR code encodes the ticket's own page URL; staff scan it with the browser's built-in detector or paste the code or link, on a dashboard web page that needs a connection (decided 2026-11-12, #34). USSD purchase is decided (#31: an SMS link through Hubtel) but not built. Tickets are emailed through Resend with the QR codes attached (decided 2026-11-12, #32).*
 

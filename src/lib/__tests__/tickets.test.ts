@@ -82,7 +82,7 @@ describe('tiers', () => {
   test('prices convert once to pesewas; validation; manager only; tenant scoped', async () => {
     const { event, tier } = await seed()
     expect(tier).toMatchObject({ price: 5000, quantitySold: 0, status: 'active', order: 1, organizationId: 'org1' })
-    expect(() => normalizeTierInput({ name: 'Free', priceCedis: '0' })).toThrow(/priceInvalid/)
+    expect(() => normalizeTierInput({ name: 'Free', priceCedis: '0' })).toThrow(/priceZero/)
     expect(() => normalizeTierInput({ name: 'X', priceCedis: '1' })).toThrow(TierError)
     expect(() => normalizeTierInput({ name: 'VIP', priceCedis: 'abc' })).toThrow(/priceInvalid/)
     expect(() => normalizeTierInput({ name: 'VIP', priceCedis: '1', quantityAvailable: -1 })).toThrow(/quantityInvalid/)
