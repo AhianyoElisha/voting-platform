@@ -1,6 +1,6 @@
 import { ID, Query } from 'node-appwrite'
 import { createAdminClient, withRetry } from '../appwrite-server'
-import { APPWRITE, TICKET_QUANTITY_MAX_PLACEHOLDER } from '../constants'
+import { APPWRITE, TICKET_QUANTITY_MAX } from '../constants'
 import { databaseId, getOrganization, listTenantDocuments, type TenantContext } from '../db'
 import { FeesNotConfiguredError, effectiveCommissionBps, splitAmount } from '../fees'
 import { normalizeEmail } from '../nominees-server'
@@ -66,7 +66,7 @@ export async function availableNow(ctx: TenantContext, tier: TicketTierDoc, now:
 
 export function parseTicketQuantity(input: unknown): number {
   const n = typeof input === 'string' ? Number(input.trim()) : input
-  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > TICKET_QUANTITY_MAX_PLACEHOLDER)
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > TICKET_QUANTITY_MAX)
     throw new TicketError('quantityInvalid')
   return n
 }

@@ -68,8 +68,8 @@ export const FREE_VOTE_REASON_MAX = 500
 export const VOTE_QUANTITY_MIN = 1
 export const VOTE_QUANTITY_MAX_PLACEHOLDER = 10_000
 
-/** PLACEHOLDER like #16: a technical ceiling on tickets per purchase. */
-export const TICKET_QUANTITY_MAX_PLACEHOLDER = 20
+/** At most 20 tickets per purchase (decided 2026-12-17). */
+export const TICKET_QUANTITY_MAX = 20
 
 /**
  * Minimum payout in pesewas, set per deployment from env (decision #3); no
