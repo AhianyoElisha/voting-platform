@@ -336,6 +336,24 @@ describe('portal access (own row only)', () => {
     const replaced = await attachPhoto(userId, nominee.$id, new Uint8Array([2]))
     expect([replaced.photoFocusX, replaced.photoFocusY, replaced.photoZoom]).toEqual([null, null, null])
   })
+
+  test('a closed event freezes the profile, the photo position and the photo (#33)', async () => {
+    const { nominee, userId, event } = await claimed()
+    await fake.updateDocument('voteapp', 'events', event.$id, { status: 'paused' })
+    await expect(updateOwnProfile(userId, nominee.$id, { bio: 'Still open' })).resolves.toMatchObject({
+      bio: 'Still open',
+    })
+
+    await fake.updateDocument('voteapp', 'events', event.$id, { status: 'closed' })
+    await expect(updateOwnProfile(userId, nominee.$id, { name: 'Ama Late' })).rejects.toThrow(/eventClosed/)
+    await expect(updateOwnProfile(userId, nominee.$id, { photoFocus: { x: 10, y: 10 } })).rejects.toThrow(/eventClosed/)
+    await expect(attachPhoto(userId, nominee.$id, new Uint8Array([1]))).rejects.toThrow(/eventClosed/)
+    expect(storage.createFile).not.toHaveBeenCalled()
+    const row = await fake.getDocument('voteapp', 'nominees', nominee.$id)
+    expect([row.name, row.bio, row.photoUrl]).toEqual(['Ama Owusu', 'Still open', null])
+    // Ownership is still checked first: a stranger learns nothing about the event.
+    await expect(updateOwnProfile('someone_else', nominee.$id, { bio: 'x' })).rejects.toBeInstanceOf(NotOwnNomineeError)
+  })
 })
 
 describe('organizer edits (updateNominee, setNomineePhoto)', () => {

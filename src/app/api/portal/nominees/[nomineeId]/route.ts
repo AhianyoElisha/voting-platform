@@ -25,7 +25,10 @@ export async function PATCH(req: Request, { params }: Params) {
     if (err instanceof NotOwnNomineeError)
       return NextResponse.json({ error: t('errors:tenant.notFound'), code: 'notFound' }, { status: 404 })
     if (err instanceof ProfileError)
-      return NextResponse.json({ error: t(`errors:profile.${err.problem}`), code: err.problem }, { status: 400 })
+      return NextResponse.json(
+        { error: t(`errors:profile.${err.problem}`), code: err.problem },
+        { status: err.problem === 'eventClosed' ? 409 : 400 }
+      )
     console.error('[portal.profile] Error:', err)
     return NextResponse.json({ error: t('errors:auth.unknown') }, { status: 500 })
   }

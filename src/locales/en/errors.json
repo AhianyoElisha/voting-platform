@@ -101,7 +101,8 @@
     "nameTooShort": "Name is too short.",
     "nameTooLong": "Name is too long.",
     "bioTooLong": "Bio is too long.",
-    "focusInvalid": "That photo position is not valid."
+    "focusInvalid": "That photo position is not valid.",
+    "eventClosed": "This event is closed, so your profile and photo can no longer change."
   },
   "photo": {
     "missing": "Choose a photo to upload.",

@@ -14,9 +14,10 @@ import type { CategoryDoc, EventDoc, GeneratedFlyerDoc, NomineeDoc, Organization
  * own Nominee row").
  *
  * Scope (decided 2026-11-13, #33): profile edits stay open until the event
- * closes, and the portal routes regenerate the flyer after each edit. Not
- * built yet: closing edits when the event ends, and the nominee's own result
- * (no more than the public sees), so no vote counts are exposed here.
+ * closes (`requireEditableNominee`, the same cut-off organizer edits have),
+ * and the portal routes regenerate the flyer after each edit. Not built yet:
+ * the nominee's own result (no more than the public sees), so no vote counts
+ * are exposed here.
  */
 export class NotOwnNomineeError extends Error {
   constructor() {
@@ -25,7 +26,7 @@ export class NotOwnNomineeError extends Error {
   }
 }
 
-export type ProfileProblem = 'nameTooShort' | 'nameTooLong' | 'bioTooLong' | 'focusInvalid'
+export type ProfileProblem = 'nameTooShort' | 'nameTooLong' | 'bioTooLong' | 'focusInvalid' | 'eventClosed'
 
 export class ProfileError extends Error {
   constructor(public readonly problem: ProfileProblem) {
@@ -60,6 +61,20 @@ export async function requireOwnNominee(userId: string, nomineeId: string): Prom
     throw err
   }
   if (nominee.userId !== userId) throw new NotOwnNomineeError()
+  return nominee
+}
+
+/**
+ * The caller's own nominee row, only while its event is open to edits: once
+ * the event is closed the profile and photo are final (#33), like organizer
+ * edits in `nominees-server.ts`.
+ */
+export async function requireEditableNominee(userId: string, nomineeId: string): Promise<NomineeDoc> {
+  const nominee = await requireOwnNominee(userId, nomineeId)
+  const { databases } = createAdminClient()
+  const event = await withRetry(() => databases.getDocument<EventDoc>(db(), APPWRITE.TABLES.EVENTS, nominee.eventId))
+  if (event.organizationId !== nominee.organizationId) throw new NotOwnNomineeError()
+  if (event.status === 'closed') throw new ProfileError('eventClosed')
   return nominee
 }
 
@@ -143,7 +158,7 @@ export async function updateOwnProfile(
   nomineeId: string,
   input: { name?: string; bio?: string; /** Untrusted; see `photo-focus.ts`. */ photoFocus?: unknown }
 ): Promise<NomineeDoc> {
-  const nominee = await requireOwnNominee(userId, nomineeId)
+  const nominee = await requireEditableNominee(userId, nomineeId)
   const data: Partial<NomineeDoc> = {}
   if (input.name !== undefined) {
     const name = input.name.trim().replace(/\s+/g, ' ')
@@ -178,7 +193,7 @@ export function photoViewUrl(fileId: string): string {
  * organizer's upload in `nominees-server.ts`.
  */
 export async function attachPhoto(userId: string, nomineeId: string, input: Uint8Array): Promise<NomineeDoc> {
-  const nominee = await requireOwnNominee(userId, nomineeId)
+  const nominee = await requireEditableNominee(userId, nomineeId)
   return storeNomineePhoto(nominee, input, {
     profileCompletedAt: nominee.profileCompletedAt ?? new Date().toISOString(),
   })

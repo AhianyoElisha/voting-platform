@@ -78,6 +78,9 @@ export default function NomineeCard({ entry }: { entry: PortalEntryView }) {
     }
   }
 
+  // Once the event closes the profile is final (#33); the server refuses edits too.
+  const closed = entry.event?.status === 'closed'
+
   const publicHref =
     entry.organizationSlug && entry.event ? `/o/${entry.organizationSlug}/${entry.event.slug}/vote/${entry.code}` : null
 
@@ -96,6 +99,12 @@ export default function NomineeCard({ entry }: { entry: PortalEntryView }) {
           <p className="font-mono text-2xl font-bold text-primary-700 dark:text-primary-300">{entry.code}</p>
         </div>
       </header>
+
+      {closed && (
+        <p className="rounded-xl bg-neutral-100 p-3 text-sm text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300">
+          {t('web:portal.card.closed')}
+        </p>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-center dark:border-red-800 dark:bg-red-900/20">
@@ -119,23 +128,25 @@ export default function NomineeCard({ entry }: { entry: PortalEntryView }) {
               {t('web:portal.photo.helper')}
             </div>
           )}
-          <form onSubmit={uploadPhoto} className="space-y-2">
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-100 file:px-3 file:py-1.5 file:text-sm dark:text-neutral-300 dark:file:bg-neutral-700"
-              aria-label={t('web:portal.photo.choose')}
-            />
-            <button type="submit" disabled={!file || uploading} className={`${btn} btn-brand`}>
-              {uploading
-                ? t('web:portal.photo.uploading')
-                : entry.photoUrl
-                  ? t('web:portal.photo.replace')
-                  : t('web:portal.photo.upload')}
-            </button>
-          </form>
-          {entry.photoUrl && (
+          {!closed && (
+            <form onSubmit={uploadPhoto} className="space-y-2">
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-neutral-100 file:px-3 file:py-1.5 file:text-sm dark:text-neutral-300 dark:file:bg-neutral-700"
+                aria-label={t('web:portal.photo.choose')}
+              />
+              <button type="submit" disabled={!file || uploading} className={`${btn} btn-brand`}>
+                {uploading
+                  ? t('web:portal.photo.uploading')
+                  : entry.photoUrl
+                    ? t('web:portal.photo.replace')
+                    : t('web:portal.photo.upload')}
+              </button>
+            </form>
+          )}
+          {entry.photoUrl && !closed && (
             <PhotoFocusPicker
               key={entry.photoUrl}
               photoUrl={entry.photoUrl}
@@ -147,50 +158,52 @@ export default function NomineeCard({ entry }: { entry: PortalEntryView }) {
         </section>
 
         <section className="space-y-3">
-          <form onSubmit={saveProfile} className="space-y-3">
-            <div>
-              <label
-                htmlFor={`name-${entry.id}`}
-                className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-              >
-                {t('web:portal.profile.name')}
-              </label>
-              <input
-                id={`name-${entry.id}`}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                maxLength={120}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label
-                htmlFor={`bio-${entry.id}`}
-                className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-              >
-                {t('web:portal.profile.bio')}
-              </label>
-              <textarea
-                id={`bio-${entry.id}`}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                rows={4}
-                maxLength={2000}
-                className={inputClass}
-              />
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="submit"
-                disabled={saving}
-                className={`${btn} border border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-700`}
-              >
-                {saving ? t('web:portal.profile.saving') : t('web:portal.profile.save')}
-              </button>
-              {saved && <span className="text-sm text-green-600">{t('web:portal.profile.saved')}</span>}
-            </div>
-          </form>
+          {!closed && (
+            <form onSubmit={saveProfile} className="space-y-3">
+              <div>
+                <label
+                  htmlFor={`name-${entry.id}`}
+                  className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300"
+                >
+                  {t('web:portal.profile.name')}
+                </label>
+                <input
+                  id={`name-${entry.id}`}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  maxLength={120}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor={`bio-${entry.id}`}
+                  className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300"
+                >
+                  {t('web:portal.profile.bio')}
+                </label>
+                <textarea
+                  id={`bio-${entry.id}`}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  rows={4}
+                  maxLength={2000}
+                  className={inputClass}
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className={`${btn} border border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-700`}
+                >
+                  {saving ? t('web:portal.profile.saving') : t('web:portal.profile.save')}
+                </button>
+                {saved && <span className="text-sm text-green-600">{t('web:portal.profile.saved')}</span>}
+              </div>
+            </form>
+          )}
 
           <div className="rounded-xl border border-dashed border-neutral-300 p-4 dark:border-neutral-600">
             <h3 className="font-medium text-neutral-900 dark:text-white">{t('web:portal.flyer.title')}</h3>

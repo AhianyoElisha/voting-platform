@@ -2,7 +2,7 @@ import { getSessionUserId } from '@/lib/auth-session'
 import { ensureFlyer } from '@/lib/flyer/generate-server'
 import { getTranslations } from '@/lib/i18n-server'
 import { validatePhotoUpload } from '@/lib/photo'
-import { NotOwnNomineeError, attachPhoto } from '@/lib/portal-server'
+import { NotOwnNomineeError, ProfileError, attachPhoto } from '@/lib/portal-server'
 import { NextResponse, after } from 'next/server'
 
 type Params = { params: Promise<{ nomineeId: string }> }
@@ -35,6 +35,8 @@ export async function POST(req: Request, { params }: Params) {
   } catch (err) {
     if (err instanceof NotOwnNomineeError)
       return NextResponse.json({ error: t('errors:tenant.notFound'), code: 'notFound' }, { status: 404 })
+    if (err instanceof ProfileError)
+      return NextResponse.json({ error: t(`errors:profile.${err.problem}`), code: err.problem }, { status: 409 })
     console.error('[portal.photo] Error:', err)
     return NextResponse.json({ error: t('errors:photo.failed') }, { status: 500 })
   }

@@ -486,7 +486,8 @@
       "code": "Your voting code",
       "category": "Category",
       "event": "Event",
-      "publicPage": "Your public page"
+      "publicPage": "Your public page",
+      "closed": "This event is closed. Your profile, photo and flyer are final, and you can still download the flyer."
     },
     "profile": {
       "name": "Name as it should appear",
