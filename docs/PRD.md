@@ -64,7 +64,7 @@ A multi-tenant voting platform that matches the standard feature set (web and US
 - Events without rounds behave as a single round.
 
 ### 5.3 Voting: two independent paths, one tally
-- One payment buys at least 1 vote and at most what fits under GHS 2,000 (a platform setting; decided 2026-11-13, #16; built).
+- One payment buys at least 1 vote and at most what fits under GHS 2,000 (a platform setting, the `VOTE_PAYMENT_MAX_PESEWAS` environment variable; decided 2026-11-13, #16; built).
 - **Web:** browse events, categories and nominees, see details, choose a number of votes, pay by MoMo, and the vote is counted once payment is confirmed.
 - **USSD:** dial the shortcode, enter or select the nominee code, enter the number of votes, approve the MoMo prompt, and the vote is counted once payment is confirmed. No smartphone or data needed.
 - Both paths write to the same vote records.
@@ -98,7 +98,7 @@ A multi-tenant voting platform that matches the standard feature set (web and US
 - On confirmed payment the buyer receives an **email with a QR code**. Staff scan the QR code at the entrance; no serial number or ID check is needed.
 - Scanning marks the ticket as used so it cannot be reused.
 - Ticket revenue is split like vote revenue (platform share and organizer share).
-- *Built 2026-10-14 for the web path. The QR code encodes the ticket's own page URL; staff scan it with the browser's built-in detector or paste the code or link, on a dashboard web page that needs a connection (decided 2026-11-12, #34). USSD purchase waits on #31. Tickets are emailed through Resend with the QR codes attached (decided 2026-11-12, #32).*
+- *Built 2026-10-14 for the web path. The QR code encodes the ticket's own page URL; staff scan it with the browser's built-in detector or paste the code or link, on a dashboard web page that needs a connection (decided 2026-11-12, #34). USSD purchase is decided (#31: an SMS link through Hubtel) but not built. Tickets are emailed through Resend with the QR codes attached (decided 2026-11-12, #32).*
 
 ### 5.5 Flyer engine (differentiator)
 - Upload a template (designed in Photoshop or Photopea and exported).
@@ -116,7 +116,7 @@ A multi-tenant voting platform that matches the standard feature set (web and US
 - Organizers request payouts; the super admin approves them (decided 2026-11-12, #3): manual approval, the money is transferred outside the platform, and marking it paid is what debits the ledger. A request reserves its amount; money out can never exceed settled credits. Minimum from `PAYOUT_MIN_PESEWAS`, none until set. Destination: MoMo or bank.
 
 ### 5.7 Super admin console
-*Built 2026-11-12 for a user whose `users.isSuperAdmin` is set (in the Appwrite console): an overview, organizations (search, suspend and reactivate with a reason, commission override, the morale-candidate and free-vote switches, wallet, events, recent payments and audit), platform-wide transactions with lookup by payment id or provider reference (payer numbers masked, #28), payouts, and the audit log. Every change is audited. Suspension hides the public pages and stops new votes and ticket sales; payments already started still complete. Not built: disputes and refunds (decided 2026-11-12, #15: manual, the super admin refunds outside the platform and marks the payment refunded, which reverses the votes or tickets and debits the wallet), and platform-level templates (#17).*
+*Built 2026-11-12 for a user whose `users.isSuperAdmin` is set (in the Appwrite console): an overview, organizations (search, suspend and reactivate with a reason, commission override, the morale-candidate and free-vote switches, wallet, events, recent payments and audit), platform-wide transactions with lookup by payment id or provider reference (payer numbers masked, #28), payouts, and the audit log. Every change is audited. The platform-wide switches for morale candidates and free votes are the `MORALE_CANDIDATES_ENABLED` and `FREE_VOTES_ENABLED` environment variables, not console settings. Suspension hides the public pages and stops new votes and ticket sales; payments already started still complete. Not built: disputes and refunds (decided 2026-11-12, #15: manual, the super admin refunds outside the platform and marks the payment refunded, which reverses the votes or tickets and debits the wallet), and platform-level templates (#17).*
 - Manage organizations, events, fees, templates and payouts.
 - View transactions and audit logs, and handle disputes and refunds.
 

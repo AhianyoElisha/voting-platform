@@ -21,8 +21,8 @@ import { databaseId } from './db'
  * If Appwrite cannot be reached the limiter fails open (the per-instance
  * counter still applies): an outage of this control must not stop voting.
  *
- * The limits themselves (the numbers passed in at each call site) are still
- * placeholders for OPEN_QUESTIONS #27 (fraud controls).
+ * The limits themselves (the numbers passed in at each call site) are final
+ * (decided 2026-11-13, #27).
  */
 
 export type RateLimitResult = { ok: boolean; retryAfterMs: number }

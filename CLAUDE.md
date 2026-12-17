@@ -51,7 +51,7 @@ Slash commands in `.claude/skills/` (see `.claude/skills/README.md`): `/onboard`
 
 - **Mirror pickLT** (`../moverapp/pickLT`). Stack, folder layout, config files, shared components, icons (Heroicons, Hugeicons), font (Poppins) and the Tailwind theme all come from there. Before building a screen or helper, look for how pickLT does it and copy that.
 - TypeScript everywhere, strict mode. Next.js 15 App Router for the web app and API routes.
-- Appwrite for auth, database, storage, functions and realtime. Browser uses the `appwrite` SDK; API routes use `node-appwrite`. Sensitive writes go through Appwrite Functions or server-only routes, never the browser SDK.
+- Appwrite for auth, database, storage and functions (no Realtime: #26 chose 30-second polling). Browser uses the `appwrite` SDK; API routes use `node-appwrite`. Sensitive writes go through Appwrite Functions or server-only routes, never the browser SDK.
 - Tailwind CSS 4 with pickLT's theme tokens; Headless UI; Framer Motion; Vitest for `src/lib`.
 - Environment variables are documented in `.env.example` and never committed.
 - Currency: GHS. Time zone: Africa/Accra (UTC+0). Store timestamps in UTC.

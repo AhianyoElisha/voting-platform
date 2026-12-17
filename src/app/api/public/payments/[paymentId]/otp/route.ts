@@ -16,7 +16,7 @@ type Params = { params: Promise<{ paymentId: string }> }
 export async function POST(req: Request, { params }: Params) {
   const { paymentId } = await params
   const { t } = await getTranslations()
-  // Limits are #27 placeholders, like the initiate routes.
+  // Limits are final (#27), like the initiate routes.
   const ip = clientIp(req.headers)
   const byIp = await rateLimit(`otp:ip:${ip}`, 20, 60_000)
   if (!byIp.ok || !(await rateLimit(`otp:payment:${paymentId}`, 5, 15 * 60_000)).ok) {

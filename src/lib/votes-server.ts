@@ -403,9 +403,9 @@ function settledColumns(settled: ReturnType<typeof settleWithProviderFee>) {
  * (rule 5): a repeat returns `duplicate` and writes nothing. Success is one
  * transaction (rule 4).
  *
- * PLACEHOLDER for OPEN_QUESTIONS #13: a success that arrives after the
- * payment's round closed is still credited to that round (the policy the docs
- * propose) and audited as `vote.late`. Flip it in `applyLatePaymentPolicy`.
+ * Late payments (decided 2026-11-12, #13): a success that arrives after the
+ * payment's round closed is still credited to that round and audited as
+ * `vote.late`. The policy lives in `applyLatePaymentPolicy`.
  */
 export async function confirmPayment(
   result: CallbackResult
@@ -787,7 +787,7 @@ async function sendTicketEmail(payment: Doc<PaymentDoc>, tier: Doc<TicketTierDoc
   }
 }
 
-/** PLACEHOLDER (#13). Honour: do nothing. Refund: throw here and handle upstream. */
+/** Late payments are honoured (decided 2026-11-12, #13), so this does nothing. */
 export function applyLatePaymentPolicy(_round: Pick<RoundDoc, 'status'>): void {
   // Honour late payments against the round recorded at initiation.
 }

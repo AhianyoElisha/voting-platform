@@ -13,8 +13,10 @@ import type { CategoryDoc, EventDoc, GeneratedFlyerDoc, NomineeDoc, Organization
  * write (integrity checklist: "nominee portal users can only read/write their
  * own Nominee row").
  *
- * OPEN_QUESTIONS #33: vote counts are not exposed here, and profile edits
- * stay open since no flyer exists yet to regenerate.
+ * Scope (decided 2026-11-13, #33): profile edits stay open until the event
+ * closes, and the portal routes regenerate the flyer after each edit. Not
+ * built yet: closing edits when the event ends, and the nominee's own result
+ * (no more than the public sees), so no vote counts are exposed here.
  */
 export class NotOwnNomineeError extends Error {
   constructor() {

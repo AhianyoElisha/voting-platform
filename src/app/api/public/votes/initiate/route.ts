@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const phone = typeof body?.phone === 'string' ? body.phone : ''
   const quantity = body?.quantity
 
-  // Limits are #27 placeholders. By client IP here; the per-phone budget
+  // Limits are final (decided 2026-11-13, #27). By client IP here; the per-phone budget
   // lives in initiateVotePayment so USSD shares it.
   const ip = clientIp(req.headers)
   const byIp = await rateLimit(`initiate:ip:${ip}`, 20, 60_000)

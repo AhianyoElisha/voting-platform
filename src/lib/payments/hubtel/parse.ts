@@ -16,7 +16,7 @@ export interface HubtelNormalized {
   amountPesewas: number | null
   status: HubtelOutcome
   network: string | null
-  /** Reported fees, for OPEN_QUESTIONS #36; not used by the split. */
+  /** Hubtel's reported fees. Hubtel's payment adapter is not selected (Paystack is), and the split uses the fee Paystack reports (#36); kept for reference. */
   chargesPesewas: number | null
   amountAfterChargesPesewas: number | null
   raw: unknown
