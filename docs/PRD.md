@@ -128,7 +128,7 @@ These came up in discussion and still need a yes or no (see OPEN_QUESTIONS):
 - ~~WhatsApp Status-sized flyers with the voting code and USSD string included.~~ Settled 2026-11-13 (#21): flyers carry the code and USSD string and take the size of their template.
 - Auto-generated "leaderboard flyers" (e.g. "Top 3 in Miss Social Science") to keep campaigns going. Agreed 2026-11-13 (#22) as a later feature, not for launch.
 - ~~Commission-only pricing with no monthly subscription, to suit student groups.~~ Agreed 2026-10-14 (#2): commission only, 10%.
-- Campus-native setup: KNUST faculties, departments and halls preloaded.
+- Campus-native setup: KNUST faculties, departments and halls preloaded. Deferred 2026-12-17 until after launch; organizers enter their own details for now.
 - ~~Public nominations, and WhatsApp or Telegram voting (competitors offer these).~~ Settled 2026-11-13: public nominations are built for launch (#5, see 5.2); WhatsApp and Telegram voting are not offered (#6). Ticketing moved to core features in v0.2.
 
 ## 7. Non-functional requirements
