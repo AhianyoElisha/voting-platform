@@ -3,6 +3,7 @@ import { APPWRITE } from '../constants'
 import {
   createTenantDocument,
   getTenantDocument,
+  listAllTenantDocuments,
   listTenantDocuments,
   updateTenantDocument,
   type TenantContext,
@@ -139,26 +140,22 @@ export interface TicketFigures {
 
 export async function ticketFigures(ctx: TenantContext, eventId: string): Promise<TicketFigures> {
   const [payments, tickets] = await Promise.all([
-    listTenantDocuments<PaymentDoc>(ctx, APPWRITE.TABLES.PAYMENTS, [
+    listAllTenantDocuments<PaymentDoc>(ctx, APPWRITE.TABLES.PAYMENTS, [
       Query.equal('eventId', [eventId]),
       Query.equal('status', ['success']),
       Query.equal('purpose', ['ticket']),
-      Query.limit(5000),
     ]),
-    listTenantDocuments<TicketDoc>(ctx, APPWRITE.TABLES.TICKETS, [
-      Query.equal('eventId', [eventId]),
-      Query.limit(5000),
-    ]),
+    listAllTenantDocuments<TicketDoc>(ctx, APPWRITE.TABLES.TICKETS, [Query.equal('eventId', [eventId])]),
   ])
   const f: TicketFigures = { ticketsSold: 0, ticketsUsed: 0, gross: 0, charges: 0, platformShare: 0, organizerShare: 0 }
-  for (const p of payments.documents) {
+  for (const p of payments) {
     f.ticketsSold += p.quantity
     f.gross += p.amount
     f.charges += p.providerFee ?? 0
     f.platformShare += p.platformFee
     f.organizerShare += p.organizerNet
   }
-  f.ticketsUsed = tickets.documents.filter((t) => t.status === 'used').length
+  f.ticketsUsed = tickets.filter((t) => t.status === 'used').length
   return f
 }
 

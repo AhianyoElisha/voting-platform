@@ -2,7 +2,15 @@ import { ID, Query, type Models } from 'node-appwrite'
 import { createAdminClient, withRetry } from './appwrite-server'
 import { writeAuditLog } from './audit'
 import { APPWRITE } from './constants'
-import { databaseId, getOrganization, listTenantDocuments, runInTransaction, type TenantContext } from './db'
+import {
+  databaseId,
+  getOrganization,
+  getTenantDocument,
+  listAllTenantDocuments,
+  listTenantDocuments,
+  runInTransaction,
+  type TenantContext,
+} from './db'
 import { FeesNotConfiguredError, effectiveCommissionBps, settleWithProviderFee, splitAmount } from './fees'
 import { findNomineeByCode } from './nominee-code'
 import {
@@ -435,13 +443,22 @@ export async function confirmPayment(
 
   if (result.status === 'failed') {
     if (payment.status !== 'pending') return { outcome: 'ignored', payment }
-    const updated = await withRetry(() =>
-      databases.updateDocument<Doc<PaymentDoc>>(db(), APPWRITE.TABLES.PAYMENTS, payment.$id, {
-        status: 'failed',
-        rawCallback: raw,
-        network: result.network ?? payment.network,
-      })
-    )
+    // Re-read inside a transaction: a success committed since the read above (the
+    // webhook racing reconciliation) must not be overwritten with `failed`.
+    const target = payment
+    const updated = await runInTransaction(async (tx) => {
+      const fresh = await databases.getDocument<Doc<PaymentDoc>>(db(), APPWRITE.TABLES.PAYMENTS, target.$id, [], tx)
+      if (fresh.status !== 'pending') return null
+      return databases.updateDocument<Doc<PaymentDoc>>(
+        db(),
+        APPWRITE.TABLES.PAYMENTS,
+        target.$id,
+        { status: 'failed', rawCallback: raw, network: result.network ?? target.network },
+        undefined,
+        tx
+      )
+    })
+    if (!updated) return { outcome: 'ignored', payment: (await getPayment(target.$id)) ?? target }
     return { outcome: 'failed', payment: updated }
   }
 
@@ -861,27 +878,25 @@ export interface RoundTallyRow {
 
 /** Free votes per nominee in a round, from the Vote rows (never the cached tally). */
 export async function freeVotesByNominee(ctx: TenantContext, roundId: string): Promise<Map<string, number>> {
-  const res = await listTenantDocuments<VoteDoc>(ctx, APPWRITE.TABLES.VOTES, [
+  const votes = await listAllTenantDocuments<VoteDoc>(ctx, APPWRITE.TABLES.VOTES, [
     Query.equal('roundId', [roundId]),
     Query.equal('source', ['free']),
-    Query.limit(5000),
   ])
   const out = new Map<string, number>()
-  for (const v of res.documents) out.set(v.nomineeId, (out.get(v.nomineeId) ?? 0) + v.quantity)
+  for (const v of votes) out.set(v.nomineeId, (out.get(v.nomineeId) ?? 0) + v.quantity)
   return out
 }
 
 export async function tallyForRound(ctx: TenantContext, roundId: string): Promise<RoundTallyRow[]> {
+  const round = await getTenantDocument<RoundDoc>(ctx, APPWRITE.TABLES.ROUNDS, roundId)
   const [entries, nominees, free] = await Promise.all([
-    listTenantDocuments<RoundEntryDoc>(ctx, APPWRITE.TABLES.ROUND_ENTRIES, [
-      Query.equal('roundId', [roundId]),
-      Query.limit(500),
-    ]),
-    listTenantDocuments<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, [Query.limit(500)]),
+    listAllTenantDocuments<RoundEntryDoc>(ctx, APPWRITE.TABLES.ROUND_ENTRIES, [Query.equal('roundId', [roundId])]),
+    // This event's nominees only: the organization's other events would crowd them out.
+    listAllTenantDocuments<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, [Query.equal('eventId', [round.eventId])]),
     freeVotesByNominee(ctx, roundId),
   ])
-  const byId = new Map(nominees.documents.map((n) => [n.$id, n]))
-  return entries.documents
+  const byId = new Map(nominees.map((n) => [n.$id, n]))
+  return entries
     .flatMap((entry) => {
       const nominee = byId.get(entry.nomineeId)
       return nominee ? [{ nominee, entry, free: free.get(entry.nomineeId) ?? 0 }] : []
@@ -904,16 +919,14 @@ export interface EventFigures {
 /** Dashboard figures (PRD 5.4): from successful payments and free votes, never from the cached tally. */
 export async function eventFigures(ctx: TenantContext, eventId: string): Promise<EventFigures> {
   const [payments, free] = await Promise.all([
-    listTenantDocuments<PaymentDoc>(ctx, APPWRITE.TABLES.PAYMENTS, [
+    listAllTenantDocuments<PaymentDoc>(ctx, APPWRITE.TABLES.PAYMENTS, [
       Query.equal('eventId', [eventId]),
       Query.equal('status', ['success']),
       Query.equal('purpose', ['vote']),
-      Query.limit(5000),
     ]),
-    listTenantDocuments<VoteDoc>(ctx, APPWRITE.TABLES.VOTES, [
+    listAllTenantDocuments<VoteDoc>(ctx, APPWRITE.TABLES.VOTES, [
       Query.equal('eventId', [eventId]),
       Query.equal('source', ['free']),
-      Query.limit(5000),
     ]),
   ])
   const figures: EventFigures = {
@@ -926,7 +939,7 @@ export async function eventFigures(ctx: TenantContext, eventId: string): Promise
     organizerShare: 0,
     successfulPayments: 0,
   }
-  for (const p of payments.documents) {
+  for (const p of payments) {
     figures.paidVotes += p.quantity
     figures.gross += p.amount
     figures.charges += p.providerFee ?? 0
@@ -934,7 +947,7 @@ export async function eventFigures(ctx: TenantContext, eventId: string): Promise
     figures.organizerShare += p.organizerNet
     figures.successfulPayments += 1
   }
-  for (const v of free.documents) figures.freeVotes += v.quantity
+  for (const v of free) figures.freeVotes += v.quantity
   figures.totalVotes = figures.paidVotes + figures.freeVotes
   return figures
 }
@@ -946,12 +959,11 @@ export async function recountRoundEntry(ctx: TenantContext, entryId: string): Pr
     databases.getDocument<Doc<RoundEntryDoc>>(db(), APPWRITE.TABLES.ROUND_ENTRIES, entryId)
   )
   if (entry.organizationId !== ctx.organizationId) throw new Error('Entry belongs to another organization')
-  const votes = await listTenantDocuments<VoteDoc>(ctx, APPWRITE.TABLES.VOTES, [
+  const votes = await listAllTenantDocuments<VoteDoc>(ctx, APPWRITE.TABLES.VOTES, [
     Query.equal('roundId', [entry.roundId]),
     Query.equal('nomineeId', [entry.nomineeId]),
-    Query.limit(5000),
   ])
-  const total = votes.documents.reduce((sum, v) => sum + v.quantity, 0)
+  const total = votes.reduce((sum, v) => sum + v.quantity, 0)
   if (total !== entry.voteCount) {
     await withRetry(() => databases.updateDocument(db(), APPWRITE.TABLES.ROUND_ENTRIES, entryId, { voteCount: total }))
   }

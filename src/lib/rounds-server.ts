@@ -10,6 +10,7 @@ import {
   updateTenantDocument,
   type TenantContext,
 } from './db'
+import { LockBusyError, withLock } from './locks-server'
 import { cedisToPesewas, isPesewas } from './money'
 import { assertCanManage } from './tenant'
 import { type EventDoc, type NomineeDoc, type RoundDoc, type RoundEntryDoc, type RoundStatus } from './types'
@@ -37,6 +38,7 @@ export type RoundProblem =
   | 'nomineeNotInEvent'
   | 'priceInvalid'
   | 'priceZero'
+  | 'busy'
 
 export class RoundError extends Error {
   constructor(public readonly problem: RoundProblem) {
@@ -96,6 +98,26 @@ export async function nextOpenRound(ctx: TenantContext, eventId: string): Promis
   return (await listRounds(ctx, eventId)).find((r) => r.status !== 'closed') ?? null
 }
 
+/**
+ * Every change to an event's rounds (open, close, price, entrants) runs under
+ * one lock per event, and re-reads the round once it holds it: two admins
+ * acting at once cannot open two rounds, reopen a closed one, or edit a round
+ * that was opened in the meantime.
+ */
+async function withRoundLock<T>(ctx: TenantContext, eventId: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await withLock(`round_${eventId}`, ctx.organizationId, ctx.userId, fn)
+  } catch (err) {
+    if (err instanceof LockBusyError) throw new RoundError('busy')
+    throw err
+  }
+}
+
+/** The round's event, checked against the caller's organization, before taking the lock. */
+async function roundEventId(ctx: TenantContext, roundId: string): Promise<string> {
+  return (await getRound(ctx, roundId)).eventId
+}
+
 async function pendingRound(ctx: TenantContext, eventId: string, roundId: string): Promise<RoundDoc> {
   assertCanManage(ctx)
   const round = await getRound(ctx, roundId)
@@ -110,6 +132,17 @@ async function pendingRound(ctx: TenantContext, eventId: string, roundId: string
  * the event's price applies. `votePriceCedis` is what the organizer typed.
  */
 export async function setRoundPrice(
+  ctx: TenantContext,
+  eventId: string,
+  roundId: string,
+  votePriceCedis: string | null
+): Promise<RoundDoc> {
+  assertCanManage(ctx)
+  if ((await roundEventId(ctx, roundId)) !== eventId) throw new TenantMismatchError(APPWRITE.TABLES.ROUNDS, roundId)
+  return withRoundLock(ctx, eventId, () => setRoundPriceLocked(ctx, eventId, roundId, votePriceCedis))
+}
+
+async function setRoundPriceLocked(
   ctx: TenantContext,
   eventId: string,
   roundId: string,
@@ -144,6 +177,17 @@ export async function setRoundPrice(
  * vote can be attached to one that goes; a closed round is never touched.
  */
 export async function setRoundEntrants(
+  ctx: TenantContext,
+  eventId: string,
+  roundId: string,
+  nomineeIds: string[]
+): Promise<{ added: number; removed: number; total: number }> {
+  assertCanManage(ctx)
+  if ((await roundEventId(ctx, roundId)) !== eventId) throw new TenantMismatchError(APPWRITE.TABLES.ROUNDS, roundId)
+  return withRoundLock(ctx, eventId, () => setRoundEntrantsLocked(ctx, eventId, roundId, nomineeIds))
+}
+
+async function setRoundEntrantsLocked(
   ctx: TenantContext,
   eventId: string,
   roundId: string,
@@ -221,6 +265,11 @@ export async function createRound(ctx: TenantContext, eventId: string, name?: st
 
 export async function openRound(ctx: TenantContext, roundId: string): Promise<RoundDoc> {
   assertCanManage(ctx)
+  const eventId = await roundEventId(ctx, roundId)
+  return withRoundLock(ctx, eventId, () => openRoundLocked(ctx, roundId))
+}
+
+async function openRoundLocked(ctx: TenantContext, roundId: string): Promise<RoundDoc> {
   const round = await getRound(ctx, roundId)
   if (!canTransitionRound(round.status, 'live')) throw new RoundError('badTransition')
   const event = await getTenantDocument<EventDoc>(ctx, APPWRITE.TABLES.EVENTS, round.eventId)
@@ -245,6 +294,11 @@ export async function openRound(ctx: TenantContext, roundId: string): Promise<Ro
 /** Freezes the round (rule 3b). Its entries and votes are immutable from here on. */
 export async function closeRound(ctx: TenantContext, roundId: string): Promise<RoundDoc> {
   assertCanManage(ctx)
+  const eventId = await roundEventId(ctx, roundId)
+  return withRoundLock(ctx, eventId, () => closeRoundLocked(ctx, roundId))
+}
+
+async function closeRoundLocked(ctx: TenantContext, roundId: string): Promise<RoundDoc> {
   const round = await getRound(ctx, roundId)
   if (!canTransitionRound(round.status, 'closed')) throw new RoundError('badTransition')
 

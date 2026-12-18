@@ -24,7 +24,7 @@ export async function POST(req: Request, { params }: Params) {
     )
   } catch (err) {
     if (err instanceof FreeVoteError) {
-      const status = err.problem === 'wrongEvent' ? 404 : 400
+      const status = err.problem === 'wrongEvent' ? 404 : err.problem === 'organizationInactive' ? 403 : 400
       return NextResponse.json({ error: r.t(`errors:freeVotes.${err.problem}`), code: err.problem }, { status })
     }
     return domainErrorResponse(err, r.t, 'freeVotes.grant')

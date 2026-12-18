@@ -41,7 +41,10 @@ export function domainErrorResponse(err: unknown, t: (key: string) => string, ta
     return NextResponse.json({ error: t(`errors:event.${err.problem}`), code: err.problem }, { status })
   }
   if (err instanceof RoundError) {
-    return NextResponse.json({ error: t(`errors:round.${err.problem}`), code: err.problem }, { status: 400 })
+    return NextResponse.json(
+      { error: t(`errors:round.${err.problem}`), code: err.problem },
+      { status: err.problem === 'busy' ? 409 : 400 }
+    )
   }
   if (err instanceof NomineeError) {
     const status = err.problem === 'notInEvent' ? 404 : err.problem === 'emailLocked' ? 409 : 400

@@ -5,6 +5,7 @@ import { writeAuditLog } from './audit'
 import { APPWRITE, payoutMinimumPesewas } from './constants'
 import { databaseId, getTenantDocument, listTenantDocuments, runInTransaction, type TenantContext } from './db'
 import { balanceFor } from './ledger-server'
+import { LOCK_TTL_MS, LockBusyError, withLock } from './locks-server'
 import { InvalidAmountError, cedisToPesewas, isPesewas } from './money'
 import { normalizeGhanaPhone } from './phone'
 import { assertCanManage } from './tenant'
@@ -191,14 +192,12 @@ export async function cancelPayout(ctx: TenantContext, id: string): Promise<Doc<
 
 // ─── Per-organization mutex for the paid step ──────────────────
 
-export const PAYOUT_LOCK_TTL_MS = 30_000
+export const PAYOUT_LOCK_TTL_MS = LOCK_TTL_MS
 
 /**
- * Serializes money leaving one organization. A transaction is not a lock:
- * two payouts marked paid in the same instant would each see the balance
- * before the other's debit. The lock row's id is the organization id, so a
- * second holder collides on creation. An expired lock (a crashed holder) is
- * reclaimed once.
+ * Serializes money leaving one organization: two payouts marked paid in the
+ * same instant would each see the balance before the other's debit. The lock
+ * key is the organization id (`withLock` in `locks-server.ts`).
  */
 export async function withPayoutLock<T>(
   organizationId: string,
@@ -206,35 +205,11 @@ export async function withPayoutLock<T>(
   fn: () => Promise<T>,
   now = new Date()
 ): Promise<T> {
-  const { databases } = createAdminClient()
-  const acquire = async (): Promise<boolean> => {
-    try {
-      await databases.createDocument(db(), APPWRITE.TABLES.PAYOUT_LOCKS, organizationId, {
-        organizationId,
-        holder,
-        expiresAt: new Date(now.getTime() + PAYOUT_LOCK_TTL_MS).toISOString(),
-      })
-      return true
-    } catch (err) {
-      if ((err as { code?: number })?.code !== 409) throw err
-      return false
-    }
-  }
-  if (!(await acquire())) {
-    const held = await databases
-      .getDocument<{ expiresAt: string } & Models.Document>(db(), APPWRITE.TABLES.PAYOUT_LOCKS, organizationId)
-      .catch(() => null)
-    if (held && new Date(held.expiresAt) < now) {
-      await databases.deleteDocument(db(), APPWRITE.TABLES.PAYOUT_LOCKS, organizationId).catch(() => {})
-      if (!(await acquire())) throw new PayoutError('busy')
-    } else {
-      throw new PayoutError('busy')
-    }
-  }
   try {
-    return await fn()
-  } finally {
-    await databases.deleteDocument(db(), APPWRITE.TABLES.PAYOUT_LOCKS, organizationId).catch(() => {})
+    return await withLock(organizationId, organizationId, holder, fn, now)
+  } catch (err) {
+    if (err instanceof LockBusyError) throw new PayoutError('busy')
+    throw err
   }
 }
 

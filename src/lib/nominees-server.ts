@@ -33,6 +33,7 @@ export type NomineeProblem =
   | 'notInEvent'
   | 'emailLocked'
   | 'focusInvalid'
+  | 'organizationInactive'
 
 export class NomineeError extends Error {
   constructor(public readonly problem: NomineeProblem) {
@@ -147,6 +148,8 @@ export async function createNominee(
   const isMorale = input.isMorale === true
   if (isMorale) {
     const organization = await getOrganization(ctx.organizationId)
+    // A suspended organization cannot add planted support (PRD 5.7: suspension stops new votes).
+    if (!organization || organization.status !== 'active') throw new NomineeError('organizationInactive')
     const allowed = canCreateMoraleCandidate({
       platformEnabled: moraleCandidatesEnabledOnPlatform(),
       organizationEnabled: organization?.moraleCandidatesEnabled === true,

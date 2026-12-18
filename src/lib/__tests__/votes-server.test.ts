@@ -7,7 +7,7 @@ vi.mock('../appwrite-server', () => ({
   withRetry: <T>(fn: () => Promise<T>) => fn(),
 }))
 
-import type { TenantContext } from '../db'
+import { TenantMismatchError, type TenantContext } from '../db'
 import { createEvent, setEventStatus } from '../events-server'
 import { createCategory, createNominee } from '../nominees-server'
 import { MockPaymentProvider, signMockPayload } from '../payments/mock'
@@ -863,7 +863,7 @@ describe('tallies and figures (PRD 5.4)', () => {
     })
 
     expect(await recountRoundEntry(owner, entry.$id)).toBe(11)
-    await expect(tallyForRound(otherOrg, round.$id)).resolves.toHaveLength(0)
+    await expect(tallyForRound(otherOrg, round.$id)).rejects.toBeInstanceOf(TenantMismatchError)
     await expect(eventFigures(otherOrg, event.$id)).resolves.toMatchObject({ paidVotes: 0, gross: 0 })
     await expect(recountRoundEntry(otherOrg, entry.$id)).rejects.toThrow(/another organization/)
   })

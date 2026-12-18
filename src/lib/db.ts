@@ -52,6 +52,33 @@ export async function listTenantDocuments<T extends TenantDoc>(
   )
 }
 
+export const ALL_ROWS_PAGE = 500
+
+/**
+ * Every matching row, page by page (cursor on `$id`). Use it wherever a sum
+ * or a balance is computed: a single list call stops at its limit and would
+ * quietly leave rows out. `queries` must not carry a limit, order or cursor.
+ */
+export async function listAllTenantDocuments<T extends TenantDoc>(
+  ctx: TenantContext,
+  collectionId: string,
+  queries: string[] = []
+): Promise<(T & Models.Document)[]> {
+  const out: (T & Models.Document)[] = []
+  let cursor: string | null = null
+  for (;;) {
+    const page: Models.DocumentList<T & Models.Document> = await listTenantDocuments<T>(ctx, collectionId, [
+      ...queries,
+      Query.orderAsc('$id'),
+      Query.limit(ALL_ROWS_PAGE),
+      ...(cursor ? [Query.cursorAfter(cursor)] : []),
+    ])
+    out.push(...page.documents)
+    if (page.documents.length < ALL_ROWS_PAGE) return out
+    cursor = page.documents[page.documents.length - 1].$id
+  }
+}
+
 /** Fetch one document and refuse it if it belongs to another organization. */
 export async function getTenantDocument<T extends TenantDoc>(
   ctx: TenantContext,

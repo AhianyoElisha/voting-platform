@@ -1,6 +1,6 @@
 import { Query } from 'node-appwrite'
 import { APPWRITE } from './constants'
-import { listTenantDocuments, type TenantContext } from './db'
+import { listAllTenantDocuments, listTenantDocuments, type TenantContext } from './db'
 import type { LedgerEntryDoc, PayoutDoc } from './types'
 
 /**
@@ -44,11 +44,9 @@ export async function listLedger(ctx: TenantContext): Promise<LedgerEntryDoc[]> 
 
 export async function balanceFor(ctx: TenantContext): Promise<Balance> {
   const [entries, payouts] = await Promise.all([
-    listTenantDocuments<LedgerEntryDoc>(ctx, APPWRITE.TABLES.LEDGER_ENTRIES, [Query.limit(5000)]),
-    listTenantDocuments<PayoutDoc>(ctx, APPWRITE.TABLES.PAYOUTS, [
-      Query.equal('status', RESERVING_STATUSES),
-      Query.limit(500),
-    ]),
+    // Every row: a capped read would drop entries and overstate what can be paid out.
+    listAllTenantDocuments<LedgerEntryDoc>(ctx, APPWRITE.TABLES.LEDGER_ENTRIES),
+    listAllTenantDocuments<PayoutDoc>(ctx, APPWRITE.TABLES.PAYOUTS, [Query.equal('status', RESERVING_STATUSES)]),
   ])
-  return computeBalance(entries.documents, payouts.documents)
+  return computeBalance(entries, payouts)
 }

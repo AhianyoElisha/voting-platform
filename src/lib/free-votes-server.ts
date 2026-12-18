@@ -39,6 +39,7 @@ export type FreeVoteProblem =
   | 'keyInvalid'
   | 'wrongEvent'
   | 'roundClosed'
+  | 'organizationInactive'
 
 export class FreeVoteError extends Error {
   constructor(public readonly problem: FreeVoteProblem) {
@@ -104,6 +105,8 @@ export async function grantFreeVotes(
   if (event.status === 'closed') throw new FreeVoteError('eventClosed')
 
   const organization = await getOrganization(ctx.organizationId)
+  // Suspension stops new votes (PRD 5.7), free ones included, as it does for paid votes in `quoteVote`.
+  if (!organization || organization.status !== 'active') throw new FreeVoteError('organizationInactive')
   const allowed = canGrantFreeVotes({
     platformEnabled: freeVotesEnabledOnPlatform(),
     organizationEnabled: organization?.freeVotesEnabled === true,

@@ -50,7 +50,8 @@
     "notPending": "This round has already started, so its nominees and price can no longer change.",
     "nomineeNotInEvent": "One of those nominees is not an active nominee of this event.",
     "priceInvalid": "Enter the price per vote in cedis, e.g. 1.00.",
-    "priceZero": "Price per vote must be more than zero."
+    "priceZero": "Price per vote must be more than zero.",
+    "busy": "Someone else is changing this event's rounds. Try again in a moment."
   },
   "nominee": {
     "nameTooShort": "Nominee name is too short.",
@@ -63,7 +64,8 @@
     "emailInvalid": "Enter a valid email address for the nominee.",
     "notInEvent": "That nominee is not in this event.",
     "emailLocked": "The nominee has already signed in to the portal with this email, so it can't be changed.",
-    "focusInvalid": "That photo position is not valid."
+    "focusInvalid": "That photo position is not valid.",
+    "organizationInactive": "This workspace is suspended, so morale candidates cannot be added."
   },
   "vote": {
     "nomineeNotFound": "No nominee has that code.",
@@ -165,7 +167,8 @@
     "reasonInvalid": "Give a short reason (3 to 500 characters). It goes in the audit log.",
     "keyInvalid": "Please reload the page and try again.",
     "wrongEvent": "Not found.",
-    "roundClosed": "The round closed while granting; nothing was granted."
+    "roundClosed": "The round closed while granting; nothing was granted.",
+    "organizationInactive": "This workspace is suspended, so votes cannot be granted."
   },
   "payout": {
     "amountInvalid": "Enter an amount in cedis, e.g. 100.00.",
