@@ -6,13 +6,17 @@ import { NextResponse } from 'next/server'
 
 type Params = { params: Promise<{ orgId: string }> }
 
-/** GET: balance and payout history. POST { amountCedis, destination, idempotencyKey }: request one (managers). */
+/** GET: balance and payout history. POST { amountCedis, destination, idempotencyKey }: request one. Owners and admins only. */
 export async function GET(_req: Request, { params }: Params) {
   const { orgId } = await params
   const r = await withTenant(orgId)
   if ('response' in r) return r.response
-  const [balance, payouts] = await Promise.all([balanceFor(r.ctx), listPayouts(r.ctx)])
-  return NextResponse.json({ balance, payouts: payouts.map((p) => payoutView(p)) })
+  try {
+    const [balance, payouts] = await Promise.all([balanceFor(r.ctx), listPayouts(r.ctx)])
+    return NextResponse.json({ balance, payouts: payouts.map((p) => payoutView(p)) })
+  } catch (err) {
+    return domainErrorResponse(err, r.t, 'payouts.list')
+  }
 }
 
 export async function POST(req: Request, { params }: Params) {

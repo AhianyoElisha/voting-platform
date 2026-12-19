@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 
 type Params = { params: Promise<{ orgId: string; eventId: string }> }
 
-/** GET: the cumulative round report as a PDF attachment. Any membership role. */
+/** GET: the cumulative round report as a PDF attachment. Owners and admins only. */
 export async function GET(_req: Request, { params }: Params) {
   const { orgId, eventId } = await params
   const r = await withTenant(orgId)

@@ -93,7 +93,9 @@ export default async function EventDetailPage({ params }: Props) {
     ),
   }
   const tierName = new Map(tiers.map((tier) => [tier.$id, tier.name]))
-  const { report } = await loadCumulativeReport(ctx, eventId)
+  const manager = canManage(ctx.role)
+  // Owners and admins only (decided 2026-12-19); the loader refuses every other role.
+  const report = manager ? (await loadCumulativeReport(ctx, eventId)).report : null
   const grants = await listFreeVoteGrants(ctx, eventId)
   const nomineeName = new Map(nominees.map((n) => [n.$id, n.name]))
   const freeVotesOn = canGrantFreeVotes({
@@ -104,7 +106,6 @@ export default async function EventDetailPage({ params }: Props) {
   })
   const flyerByNominee = new Map(flyers.map(({ flyer, nominee }) => [nominee.$id, flyer]))
   const categoryName = new Map(categories.map((c) => [c.$id, c.name]))
-  const manager = canManage(ctx.role)
   const open = event.status !== 'closed'
 
   return (
@@ -181,10 +182,15 @@ export default async function EventDetailPage({ params }: Props) {
               ['paidVotes', String(figures.paidVotes)],
               ['freeVotes', String(figures.freeVotes)],
               ['totalVotes', String(figures.totalVotes)],
-              ['gross', formatPesewas(figures.gross)],
-              ['charges', formatPesewas(figures.charges)],
-              ['platformShare', formatPesewas(figures.platformShare)],
-              ['organizerShare', formatPesewas(figures.organizerShare)],
+              // Money is for owners and admins only (decided 2026-12-19).
+              ...(manager
+                ? ([
+                    ['gross', formatPesewas(figures.gross)],
+                    ['charges', formatPesewas(figures.charges)],
+                    ['platformShare', formatPesewas(figures.platformShare)],
+                    ['organizerShare', formatPesewas(figures.organizerShare)],
+                  ] as const)
+                : []),
             ] as const
           ).map(([key, value]) => (
             <div key={key} className="stat">
@@ -195,18 +201,20 @@ export default async function EventDetailPage({ params }: Props) {
             </div>
           ))}
         </dl>
-        <div className="flex flex-wrap items-center gap-3">
-          <a
-            href={`/api/orgs/${organization.$id}/events/${event.$id}/report.pdf`}
-            className="rounded-xl border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-700"
-          >
-            {t('web:report.download')}
-          </a>
-          <span className="text-xs text-neutral-500 dark:text-neutral-400">
-            {report.provisional ? t('web:report.provisional') : t('web:report.final')}
-          </span>
-        </div>
-        {rounds.length > 1 && (
+        {report && (
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={`/api/orgs/${organization.$id}/events/${event.$id}/report.pdf`}
+              className="rounded-xl border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-600 dark:text-neutral-200 dark:hover:bg-neutral-700"
+            >
+              {t('web:report.download')}
+            </a>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">
+              {report.provisional ? t('web:report.provisional') : t('web:report.final')}
+            </span>
+          </div>
+        )}
+        {report && rounds.length > 1 && (
           <div className="space-y-4">
             <h3 className="font-medium text-neutral-900 dark:text-white">{t('web:report.cumulativeTitle')}</h3>
             {report.categories.map((category) => (
@@ -340,8 +348,12 @@ export default async function EventDetailPage({ params }: Props) {
             [
               ['sold', String(tFigures.ticketsSold)],
               ['used', String(tFigures.ticketsUsed)],
-              ['gross', formatPesewas(tFigures.gross)],
-              ['organizerShare', formatPesewas(tFigures.organizerShare)],
+              ...(manager
+                ? ([
+                    ['gross', formatPesewas(tFigures.gross)],
+                    ['organizerShare', formatPesewas(tFigures.organizerShare)],
+                  ] as const)
+                : []),
             ] as const
           ).map(([key, value]) => (
             <div key={key} className="surface p-4">

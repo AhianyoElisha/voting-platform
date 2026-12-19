@@ -3,6 +3,7 @@ import CreateOrganizationForm from '@/components/organization/CreateOrganization
 import { getSessionUserId } from '@/lib/auth-session'
 import { listOrganizationsForUser } from '@/lib/db'
 import { getTranslations } from '@/lib/i18n-server'
+import { canManage } from '@/lib/tenant'
 import { Badge } from '@/shared/Badge'
 import { Heading } from '@/shared/Heading'
 import { Metadata } from 'next'
@@ -95,9 +96,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
                     {t('web:dashboard.manageEvents')}
                   </Link>
                   {[
-                    ['payouts', true],
+                    ['payouts', canManage(membership.role)],
                     ['team', true],
-                    ['settings', membership.role === 'owner' || membership.role === 'admin'],
+                    ['settings', canManage(membership.role)],
                   ]
                     .filter(([, show]) => show)
                     .map(([key]) => (

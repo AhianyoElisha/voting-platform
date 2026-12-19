@@ -142,7 +142,9 @@ async function getPayout(id: string): Promise<Doc<PayoutDoc>> {
   return withRetry(() => databases.getDocument<Doc<PayoutDoc>>(db(), APPWRITE.TABLES.PAYOUTS, id))
 }
 
+/** Owners and admins only (decided 2026-12-19). */
 export async function listPayouts(ctx: TenantContext): Promise<Doc<PayoutDoc>[]> {
+  assertCanManage(ctx)
   const res = await listTenantDocuments<PayoutDoc>(ctx, APPWRITE.TABLES.PAYOUTS, [
     Query.orderDesc('$createdAt'),
     Query.limit(200),

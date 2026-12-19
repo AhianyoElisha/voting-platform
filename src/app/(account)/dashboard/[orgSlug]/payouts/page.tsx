@@ -8,12 +8,15 @@ import { listPayouts } from '@/lib/payouts-server'
 import { canManage } from '@/lib/tenant'
 import { Heading } from '@/shared/Heading'
 import Link from 'next/link'
+import { notFound } from 'next/navigation'
 
 type Props = { params: Promise<{ orgSlug: string }> }
 
 export default async function PayoutsPage({ params }: Props) {
   const { orgSlug } = await params
   const { ctx, organization } = await resolveWorkspace(orgSlug, `/dashboard/${orgSlug}/payouts`)
+  // Money is for owners and admins only (decided 2026-12-19).
+  if (!canManage(ctx.role)) notFound()
   const { t } = await getTranslations()
   const [balance, payouts, ledger] = await Promise.all([balanceFor(ctx), listPayouts(ctx), listLedger(ctx)])
   const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Accra' }) : '')
@@ -47,13 +50,11 @@ export default async function PayoutsPage({ params }: Props) {
         </dl>
       </div>
 
-      {canManage(ctx.role) && (
-        <section className="space-y-3">
-          <h2 className="section-title">{t('web:payouts.request')}</h2>
-          <p className="max-w-xl text-sm text-neutral-500 dark:text-neutral-400">{t('web:payouts.howItWorks')}</p>
-          <PayoutRequestForm orgId={organization.$id} availableLabel={formatPesewas(balance.available)} />
-        </section>
-      )}
+      <section className="space-y-3">
+        <h2 className="section-title">{t('web:payouts.request')}</h2>
+        <p className="max-w-xl text-sm text-neutral-500 dark:text-neutral-400">{t('web:payouts.howItWorks')}</p>
+        <PayoutRequestForm orgId={organization.$id} availableLabel={formatPesewas(balance.available)} />
+      </section>
 
       <section className="space-y-3">
         <h2 className="section-title">{t('web:payouts.history')}</h2>
@@ -88,9 +89,7 @@ export default async function PayoutsPage({ params }: Props) {
                       {p.paidAt ? <span className="block text-xs text-neutral-500">{fmt(p.paidAt)}</span> : null}
                     </td>
                     <td className="px-3 py-2">
-                      {p.status === 'requested' && canManage(ctx.role) && (
-                        <CancelPayoutButton orgId={organization.$id} payoutId={p.$id} />
-                      )}
+                      {p.status === 'requested' && <CancelPayoutButton orgId={organization.$id} payoutId={p.$id} />}
                     </td>
                   </tr>
                 )

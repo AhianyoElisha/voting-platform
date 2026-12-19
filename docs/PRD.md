@@ -25,7 +25,7 @@ A multi-tenant voting platform that matches the standard feature set (web and US
 |---|---|
 | **Super admin** | The platform owner. Manages organizers, fees, payouts, templates and disputes. Sees everything. |
 | **Organizer admin** | Owns an organization workspace. Creates events, categories and nominees, and manages team members, flyers, results and payouts. |
-| **Organizer staff** | Optional team members. Roles (decided 2026-10-14, see DECISIONS): `admin` manages everything like the owner; `designer` edits flyer templates and fonts and generates flyers; `scanner` scans tickets; `staff` reads everything and can scan. |
+| **Organizer staff** | Optional team members. Roles (decided 2026-10-14, see DECISIONS): `admin` manages everything like the owner; `designer` edits flyer templates and fonts and generates flyers; `scanner` scans tickets; `staff` reads everything except the cumulative report and money figures, including payouts (owners and admins only, decided 2026-12-19) and can scan. |
 | **Designer** | Creates and maintains flyer templates. Belongs to an organizer; the platform's own designers supply the template library (decided 2026-11-13, #17). |
 | **Nominee** | A contestant. Receives an email with login details once nominated, logs into a nominee portal, uploads their photo and details, and downloads their generated flyer. |
 | **Voter** | Member of the public. No account needed. Votes on the web or over USSD and pays with mobile money (cards later; decided 2026-11-13, #8). |
@@ -60,7 +60,7 @@ A multi-tenant voting platform that matches the standard feature set (web and US
 - When a round closes, its votes are **frozen and saved to that round**. The next round starts every nominee at **zero**.
 - The organizer controls which nominees advance to the next round: a manual pick, with the closed round's ranking shown beside each name; no automatic top-N or threshold (decided 2026-11-12, #30). A new nominee can also be added between rounds and starts the next round at zero. *Built 2026-11-13: each round that has not started has a setup panel on the event page where a manager ticks who is in it, with each nominee's place and votes in the last closed round beside their name; a nominee added after round 1 has closed joins the next round that is not closed. The pick can change until the round opens.*
 - Each round can set its own price per vote; the event's price is the default (decided 2026-11-12, #30). *Built 2026-11-13: set in the same panel, fixed once the round opens; public pages, the vote form and USSD all quote the live round's price.*
-- After the final round, the organizer can generate a **cumulative report**: total votes per nominee across all rounds, per category, exportable as **PDF**. *Built 2026-10-14 and decided 2026-11-12 (#35): per category and per nominee, one column per round, paid and free split, morale flag, organizer name and logo, and a "provisional" note while any round is open. Available at any time from the event page.*
+- After the final round, the organizer can generate a **cumulative report**: total votes per nominee across all rounds, per category, exportable as **PDF**. *Built 2026-10-14 and decided 2026-11-12 (#35): per category and per nominee, one column per round, paid and free split, morale flag, organizer name and logo, and a "provisional" note while any round is open. Available at any time from the event page, to owners and admins only (decided 2026-12-19).*
 - Events without rounds behave as a single round.
 
 ### 5.3 Voting: two independent paths, one tally

@@ -13,6 +13,8 @@ import { LOCK_SAFETY_MARGIN_MS, LOCK_TTL_MS, LockBusyError, withLock } from '../
 import { createCategory, createNominee } from '../nominees-server'
 import type { PaymentProvider, ProviderStatus } from '../payments/provider'
 import { resetRateLimits } from '../rate-limit'
+import { loadCumulativeReport } from '../report/data'
+import { ForbiddenError } from '../tenant'
 import { reconcilePendingPayments } from '../votes-server'
 
 /** Low-severity findings of the src/lib integrity review, 2026-12-18. */
@@ -191,5 +193,23 @@ describe('a lock that lapses mid-work is never trusted', () => {
     const rows = fake.dump('payout_locks')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ holder: 'b', expiresAt: theirs })
+  })
+})
+
+describe('the cumulative report is for owners and admins only (decided 2026-12-19)', () => {
+  test('owners and admins can load it; staff, scanners and designers cannot', async () => {
+    const { event } = await createEvent(owner, {
+      title: 'Faculty Awards',
+      votePriceCedis: '1',
+      startsAt: '2026-11-01T00:00:00Z',
+      endsAt: '2026-11-30T00:00:00Z',
+      resultsVisibility: 'count',
+    })
+    for (const role of ['owner', 'admin'] as const) {
+      expect((await loadCumulativeReport({ ...owner, role }, event.$id)).event.$id).toBe(event.$id)
+    }
+    for (const role of ['staff', 'scanner', 'designer'] as const) {
+      await expect(loadCumulativeReport({ ...owner, role }, event.$id)).rejects.toBeInstanceOf(ForbiddenError)
+    }
   })
 })

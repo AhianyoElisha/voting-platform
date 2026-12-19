@@ -10,7 +10,7 @@ const getSessionUserId = vi.fn()
 vi.mock('../auth-session', () => ({ getSessionUserId: () => getSessionUserId() }))
 
 import type { TenantContext } from '../db'
-import { balanceFor, computeBalance } from '../ledger-server'
+import { balanceFor, computeBalance, listLedger } from '../ledger-server'
 import {
   PAYOUT_LOCK_TTL_MS,
   PayoutError,
@@ -67,6 +67,21 @@ describe('balance', () => {
     expect((await balanceFor(owner)).available).toBe(13500)
     expect((await balanceFor(otherOrg)).available).toBe(100000)
     expect((await balanceFor({ ...owner, organizationId: 'org9' })).available).toBe(0)
+  })
+})
+
+describe('money is for owners and admins only (decided 2026-12-19)', () => {
+  test('staff, scanners and designers cannot read the balance, ledger or payouts', async () => {
+    const admin: TenantContext = { ...owner, role: 'admin' }
+    expect((await balanceFor(admin)).available).toBe(13500)
+    expect(await listLedger(admin)).toHaveLength(2)
+    expect(await listPayouts(admin)).toEqual([])
+    for (const role of ['staff', 'scanner', 'designer'] as const) {
+      const ctx: TenantContext = { ...owner, role }
+      await expect(balanceFor(ctx)).rejects.toBeInstanceOf(ForbiddenError)
+      await expect(listLedger(ctx)).rejects.toBeInstanceOf(ForbiddenError)
+      await expect(listPayouts(ctx)).rejects.toBeInstanceOf(ForbiddenError)
+    }
   })
 })
 

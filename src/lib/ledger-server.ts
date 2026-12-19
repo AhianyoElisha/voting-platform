@@ -1,13 +1,14 @@
 import { Query } from 'node-appwrite'
 import { APPWRITE } from './constants'
 import { listAllTenantDocuments, listTenantDocuments, type TenantContext } from './db'
+import { assertCanManage } from './tenant'
 import type { LedgerEntryDoc, PayoutDoc } from './types'
 
 /**
  * The organizer's wallet (DATA_MODEL.md "Money out"). Nothing is stored as a
  * balance: credits come from confirmed vote and ticket payments, debits from
  * paid payouts, and payouts still in flight reserve their amount. All
- * integers in pesewas.
+ * integers in pesewas. Readable by owners and admins only (decided 2026-12-19).
  */
 export interface Balance {
   credits: number
@@ -35,6 +36,7 @@ export function computeBalance(
 }
 
 export async function listLedger(ctx: TenantContext): Promise<LedgerEntryDoc[]> {
+  assertCanManage(ctx)
   const res = await listTenantDocuments<LedgerEntryDoc>(ctx, APPWRITE.TABLES.LEDGER_ENTRIES, [
     Query.orderDesc('$createdAt'),
     Query.limit(5000),
@@ -43,6 +45,7 @@ export async function listLedger(ctx: TenantContext): Promise<LedgerEntryDoc[]> 
 }
 
 export async function balanceFor(ctx: TenantContext): Promise<Balance> {
+  assertCanManage(ctx)
   const [entries, payouts] = await Promise.all([
     // Every row: a capped read would drop entries and overstate what can be paid out.
     listAllTenantDocuments<LedgerEntryDoc>(ctx, APPWRITE.TABLES.LEDGER_ENTRIES),
