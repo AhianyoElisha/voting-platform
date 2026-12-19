@@ -42,7 +42,7 @@ export function nomineeInviteEmail(email: NomineeInviteEmail): RenderedEmail {
   const event = escapeHtml(email.eventTitle)
   const org = escapeHtml(email.organizationName)
   const subject = oneLine(`You have been nominated: ${email.eventTitle}`)
-  if (email.mode === 'claim' && email.claimUrl) {
+  if (email.mode === 'claim') {
     return {
       subject,
       html: layout(
@@ -61,11 +61,12 @@ export function nomineeInviteEmail(email: NomineeInviteEmail): RenderedEmail {
     html: layout(
       [
         `Hello ${name},`,
-        `${org} has nominated you in <strong>${event}</strong>. You already have an account with this email address, so sign in as usual to open your nominee portal.`,
+        `${org} has nominated you in <strong>${event}</strong>. An account with this email address already exists, so open the link and sign in to it to connect your nominee portal.`,
+        `If you don't know the password, choose “Forgot your password?” on the sign-in page, then open this link again. The link works once and expires in a few days.`,
       ],
-      { label: 'Sign in', url: email.signInUrl }
+      { label: 'Open my portal', url: email.claimUrl }
     ),
-    text: `Hello ${email.nomineeName},\n\n${email.organizationName} has nominated you in ${email.eventTitle}. Sign in with this email address to open your nominee portal:\n\n${email.signInUrl}\n`,
+    text: `Hello ${email.nomineeName},\n\n${email.organizationName} has nominated you in ${email.eventTitle}. An account with this email address already exists, so open this link and sign in to it to connect your nominee portal:\n\n${email.claimUrl}\n\nIf you don't know the password, choose "Forgot your password?" on the sign-in page, then open this link again. The link works once and expires in a few days.\n`,
   }
 }
 

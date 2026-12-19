@@ -377,11 +377,10 @@
         "none": "Not invited",
         "sent": "Invited",
         "claimed": "Portal active",
-        "linkOnly": "Link shared",
-        "existing": "Linked to an existing account; they sign in as usual."
+        "existing": "Invite sent. They already have an account, so they sign in and open the link to connect it.",
+        "notSent": "The email could not be sent, so the nominee has not been invited. Check the address and try again later."
       },
       "inviteLink": {
-        "title": "Email is not set up yet. Share this link with the nominee:",
         "copy": "Copy link",
         "copied": "Copied"
       },
@@ -524,6 +523,16 @@
         "body": "Sign in with {{email}} and your new password.",
         "cta": "Go to sign in"
       }
+    },
+    "connect": {
+      "title": "Open your nominee portal",
+      "body": "You've been nominated. Connect this account to manage your profile, photo and flyer.",
+      "signInBody": "You've been nominated. An account with this email already exists, so sign in to connect it.",
+      "signIn": "Sign in",
+      "forgot": "Don't know the password? Reset it, then open the link in your email again.",
+      "wrongAccount": "You are signed in as {{current}}, but the invite was sent to {{invited}}. Sign out, then open the link again.",
+      "submit": "Connect my account",
+      "submitting": "Connecting…"
     }
   },
   "flyer": {

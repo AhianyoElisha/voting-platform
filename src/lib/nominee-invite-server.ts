@@ -2,7 +2,14 @@ import { ID, Query } from 'node-appwrite'
 import { createAdminClient, withRetry } from './appwrite-server'
 import { writeAuditLog } from './audit'
 import { APPWRITE } from './constants'
-import { databaseId, getOrganization, getTenantDocument, updateTenantDocument, type TenantContext } from './db'
+import {
+  databaseId,
+  getOrganization,
+  getTenantDocument,
+  runInTransaction,
+  updateTenantDocument,
+  type TenantContext,
+} from './db'
 import { getEmailProvider, type EmailProvider } from './email'
 import { checkInviteToken, generateInviteToken, hashInviteToken } from './invite-token'
 import { assertCanManage } from './tenant'
@@ -10,16 +17,20 @@ import type { EventDoc, NomineeDoc } from './types'
 
 /**
  * Nominee invites (PRD 5.2a). The organizer invites a nominee; the nominee
- * receives a one-time claim link, sets a password, and signs in to the portal.
- * No password is ever emailed. The link goes out through Resend (#32); when
- * it could not be sent, the route hands the link back so the organizer can share it directly.
+ * receives a one-time link by email and nothing else grants portal access
+ * (decided 2026-12-19). Signup does not verify addresses, so an account with
+ * the right email proves nothing: only the link in the inbox does. It is
+ * therefore never returned to the organizer, even when sending fails.
  *
- * An email that already has an account is only linked, never password-reset:
- * the organizer holding an invite link must not be able to take over someone
- * else's login.
+ * - `claim`: no account had the address, so the invite made one. The link
+ *   sets its password.
+ * - `existing`: an account already had the address. The row stays unlinked
+ *   (`userId` null) until the nominee opens the link while signed in to that
+ *   account. Its password is never touched: someone who registered the
+ *   address first is shut out by the nominee's own password reset.
  */
 export type InviteProblem = 'noEmail' | 'alreadyClaimed' | 'eventClosed' | 'wrongEvent'
-export type ClaimProblem = 'invalid' | 'expired' | 'used' | 'passwordTooShort'
+export type ClaimProblem = 'invalid' | 'expired' | 'used' | 'passwordTooShort' | 'signInRequired' | 'wrongAccount'
 
 export class InviteError extends Error {
   constructor(public readonly problem: InviteProblem) {
@@ -43,10 +54,6 @@ function appUrl(baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3
 
 export function claimUrl(token: string, baseUrl?: string): string {
   return `${appUrl(baseUrl)}/portal/claim/${token}`
-}
-
-export function signInUrl(baseUrl?: string): string {
-  return `${appUrl(baseUrl)}/login?redirect=/portal`
 }
 
 /** Finds the account for an email, or creates one with a random password that only a claim link can replace. */
@@ -73,7 +80,10 @@ export async function releaseInviteAccount(userId: string): Promise<boolean> {
   try {
     const [nominees, memberships, profiles] = await Promise.all([
       withRetry(() =>
-        databases.listDocuments(databaseId(), APPWRITE.TABLES.NOMINEES, [Query.equal('userId', [userId]), Query.limit(1)])
+        databases.listDocuments(databaseId(), APPWRITE.TABLES.NOMINEES, [
+          Query.equal('userId', [userId]),
+          Query.limit(1),
+        ])
       ),
       withRetry(() =>
         databases.listDocuments(databaseId(), APPWRITE.TABLES.MEMBERSHIPS, [
@@ -96,12 +106,11 @@ export async function releaseInviteAccount(userId: string): Promise<boolean> {
 
 export interface InviteOutcome {
   nominee: NomineeDoc
-  /** `claim`: a link to set a password. `existing`: the email already had an account, which is now linked. */
+  /** `claim`: the link sets a password. `existing`: the address already has an account, which the link connects. */
   mode: 'claim' | 'existing'
+  /** False: the nominee got nothing, and the organizer has to try again. The link itself is never handed over. */
   emailSent: boolean
   emailProvider: string
-  /** Only for `claim` when the email was not sent, so the organizer can deliver it another way. */
-  claimUrl: string | null
 }
 
 export async function inviteNominee(
@@ -118,59 +127,32 @@ export async function inviteNominee(
   if (event.status === 'closed') throw new InviteError('eventClosed')
   const organization = await getOrganization(ctx.organizationId)
   const provider = opts.email ?? getEmailProvider()
-  const common = {
+
+  // A row that already has an account got it from an earlier invite of ours,
+  // so it may be re-invited to set the password.
+  let userId = nominee.userId
+  let mode: InviteOutcome['mode'] = 'claim'
+  if (!userId) {
+    const resolved = await resolveAuthUser(nominee.email, nominee.name)
+    if (resolved.created) userId = resolved.userId
+    else mode = 'existing'
+  }
+
+  const { token, hash, expiresAt } = generateInviteToken()
+  const result = await provider.sendNomineeInvite({
     to: nominee.email,
     nomineeName: nominee.name,
     eventTitle: event.title,
     organizationName: organization?.name ?? '',
-    signInUrl: signInUrl(opts.baseUrl),
-  }
+    mode,
+    claimUrl: claimUrl(token, opts.baseUrl),
+  })
 
-  // A row with no account yet: find or create one. A row that already has an
-  // account came from an earlier invite we created (an existing account would
-  // have been marked claimed), so it may be re-invited with a fresh link.
-  let userId = nominee.userId
-  let created = userId !== null
-  if (!userId) {
-    const resolved = await resolveAuthUser(nominee.email, nominee.name)
-    userId = resolved.userId
-    created = resolved.created
-  }
-
-  if (!created) {
-    const result = await provider.sendNomineeInvite({ ...common, mode: 'existing', claimUrl: null })
-    const now = new Date().toISOString()
-    const updated = await updateTenantDocument<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, nomineeId, {
-      userId,
-      claimedAt: now,
-      inviteTokenHash: null,
-      inviteExpiresAt: null,
-      inviteSentAt: result.sent ? now : nominee.inviteSentAt,
-    })
-    await writeAuditLog({
-      actorId: ctx.userId,
-      organizationId: ctx.organizationId,
-      action: 'nominee.invite',
-      target: `nominees/${nomineeId}`,
-      metadata: { mode: 'existing', emailSent: result.sent, provider: result.provider },
-    })
-    return {
-      nominee: updated,
-      mode: 'existing',
-      emailSent: result.sent,
-      emailProvider: result.provider,
-      claimUrl: null,
-    }
-  }
-
-  const { token, hash, expiresAt } = generateInviteToken()
-  const url = claimUrl(token, opts.baseUrl)
-  const result = await provider.sendNomineeInvite({ ...common, mode: 'claim', claimUrl: url })
-
+  // A failed re-send must not kill a link that did reach the nominee.
+  const keepEarlierLink = !result.sent && nominee.inviteSentAt !== null && nominee.inviteTokenHash !== null
   const updated = await updateTenantDocument<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, nomineeId, {
     userId,
-    inviteTokenHash: hash,
-    inviteExpiresAt: expiresAt,
+    ...(keepEarlierLink ? {} : { inviteTokenHash: hash, inviteExpiresAt: expiresAt }),
     inviteSentAt: result.sent ? new Date().toISOString() : nominee.inviteSentAt,
   })
   await writeAuditLog({
@@ -178,16 +160,9 @@ export async function inviteNominee(
     organizationId: ctx.organizationId,
     action: 'nominee.invite',
     target: `nominees/${nomineeId}`,
-    metadata: { mode: 'claim', emailSent: result.sent, provider: result.provider },
+    metadata: { mode, emailSent: result.sent, provider: result.provider },
   })
-
-  return {
-    nominee: updated,
-    mode: 'claim',
-    emailSent: result.sent,
-    emailProvider: result.provider,
-    claimUrl: result.sent ? null : url,
-  }
+  return { nominee: updated, mode, emailSent: result.sent, emailProvider: result.provider }
 }
 
 /** Looks the nominee up by the token's hash; the only way in without a session. */
@@ -214,7 +189,8 @@ export async function claimInvite(token: string, password: string): Promise<{ em
   if (!nominee) throw new ClaimError('invalid')
   const check = checkInviteToken(token, nominee)
   if (check !== 'ok') throw new ClaimError(check)
-  if (!nominee.userId || !nominee.email) throw new ClaimError('invalid')
+  if (!nominee.email) throw new ClaimError('invalid')
+  if (!nominee.userId) throw new ClaimError('signInRequired')
 
   const { users, databases } = createAdminClient()
   await withRetry(() => users.updatePassword(nominee.userId as string, password))
@@ -230,6 +206,54 @@ export async function claimInvite(token: string, password: string): Promise<{ em
     organizationId: nominee.organizationId,
     action: 'nominee.claim',
     target: `nominees/${nominee.$id}`,
+    metadata: { mode: 'claim' },
   })
   return { email: nominee.email, nomineeId: nominee.$id }
+}
+
+/** The account's sign-in address, from Appwrite Auth rather than our profile copy. */
+export async function accountEmail(userId: string): Promise<string> {
+  const { users } = createAdminClient()
+  return (await withRetry(() => users.get(userId))).email.toLowerCase()
+}
+
+/**
+ * Connects the signed-in account to the nominee from an emailed link, for an
+ * address that already had an account when it was invited. Both proofs are
+ * needed: the link shows the caller reads that inbox, and the session shows
+ * they control the account with that address.
+ */
+export async function linkInvite(token: string, userId: string | null): Promise<{ nomineeId: string }> {
+  const found = await findNomineeByInviteToken(token)
+  if (!found) throw new ClaimError('invalid')
+  const check = checkInviteToken(token, found)
+  if (check !== 'ok') throw new ClaimError(check)
+  // A row whose account we made is claimed by setting its password instead.
+  if (found.userId || !found.email) throw new ClaimError('invalid')
+  if (!userId) throw new ClaimError('signInRequired')
+  const email = await accountEmail(userId)
+
+  const { databases } = createAdminClient()
+  await runInTransaction(async (tx) => {
+    // Re-read: the organizer may have changed the address or re-sent the invite meanwhile.
+    const fresh = await databases.getDocument<NomineeDoc>(databaseId(), APPWRITE.TABLES.NOMINEES, found.$id, [], tx)
+    if (fresh.userId || checkInviteToken(token, fresh) !== 'ok') throw new ClaimError('invalid')
+    if (fresh.email?.toLowerCase() !== email) throw new ClaimError('wrongAccount')
+    await databases.updateDocument(
+      databaseId(),
+      APPWRITE.TABLES.NOMINEES,
+      found.$id,
+      { userId, claimedAt: new Date().toISOString(), inviteTokenHash: null, inviteExpiresAt: null },
+      undefined,
+      tx
+    )
+  })
+  await writeAuditLog({
+    actorId: userId,
+    organizationId: found.organizationId,
+    action: 'nominee.claim',
+    target: `nominees/${found.$id}`,
+    metadata: { mode: 'existing' },
+  })
+  return { nomineeId: found.$id }
 }

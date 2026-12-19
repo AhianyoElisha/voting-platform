@@ -6,9 +6,9 @@ type Params = { params: Promise<{ orgId: string; eventId: string; nomineeId: str
 
 /**
  * POST: invite (or re-invite) the nominee to the portal. Managers only. The
- * nominee must belong to the event in the URL, checked before any work. When
- * the email was not sent (Resend unconfigured or failing, #32) the claim link comes back in the
- * response so the organizer can deliver it by hand.
+ * nominee must belong to the event in the URL, checked before any work. The
+ * link goes only to the nominee's inbox and is never in this response, even
+ * when `emailSent` is false (decided 2026-12-19).
  */
 export async function POST(req: Request, { params }: Params) {
   const { orgId, eventId, nomineeId } = await params
@@ -24,7 +24,6 @@ export async function POST(req: Request, { params }: Params) {
       mode: out.mode,
       emailSent: out.emailSent,
       emailProvider: out.emailProvider,
-      claimUrl: out.claimUrl,
       nominee: { id: out.nominee.$id, inviteSentAt: out.nominee.inviteSentAt, claimedAt: out.nominee.claimedAt },
     })
   } catch (err) {

@@ -6,9 +6,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 /**
- * Invite a nominee to the portal. When the email could not be sent (Resend
- * unconfigured or failing, #32) the route returns the claim link and it is shown here for the organizer to
- * copy and send another way.
+ * Invite a nominee to the portal. The link goes only to the nominee's inbox;
+ * if the email could not be sent, the organizer is told to try again.
  */
 export default function InviteButton({
   orgId,
@@ -26,8 +25,6 @@ export default function InviteButton({
   const { t } = useTranslation()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const [link, setLink] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -38,31 +35,19 @@ export default function InviteButton({
   const invite = async () => {
     setBusy(true)
     setError('')
-    setLink(null)
     setNotice('')
     try {
-      const out = await postJson<{ mode: 'claim' | 'existing'; emailSent: boolean; claimUrl: string | null }>(
+      const out = await postJson<{ mode: 'claim' | 'existing'; emailSent: boolean }>(
         `/api/orgs/${orgId}/events/${eventId}/nominees/${nomineeId}/invite`,
         {}
       )
-      if (out.mode === 'existing') setNotice(t('web:events.nominees.inviteState.existing'))
-      else if (!out.emailSent && out.claimUrl) setLink(out.claimUrl)
+      if (!out.emailSent) setError(t('web:events.nominees.inviteState.notSent'))
+      else if (out.mode === 'existing') setNotice(t('web:events.nominees.inviteState.existing'))
       router.refresh()
     } catch (err) {
       setError(apiErrorMessage(err, t('errors:auth.unknown')))
     } finally {
       setBusy(false)
-    }
-  }
-
-  const copy = async () => {
-    if (!link) return
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      /* clipboard unavailable: the link is visible to select */
     }
   }
 
@@ -85,15 +70,6 @@ export default function InviteButton({
               : t('web:events.nominees.invite')}
         </button>
       </div>
-      {link && (
-        <div className="max-w-xs rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs dark:border-amber-700 dark:bg-amber-900/20">
-          <p className="text-amber-800 dark:text-amber-300">{t('web:events.nominees.inviteLink.title')}</p>
-          <p className="mt-1 font-mono break-all text-neutral-800 select-all dark:text-neutral-200">{link}</p>
-          <button type="button" onClick={() => void copy()} className="mt-1 font-medium underline">
-            {copied ? t('web:events.nominees.inviteLink.copied') : t('web:events.nominees.inviteLink.copy')}
-          </button>
-        </div>
-      )}
       {notice && <p className="max-w-xs text-xs text-green-700 dark:text-green-400">{notice}</p>}
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>

@@ -26,7 +26,6 @@ const invite = {
   organizationName: 'Faculty of Social Sciences',
   mode: 'claim' as const,
   claimUrl: 'https://vote.example/portal/claim/tok',
-  signInUrl: 'https://vote.example/login?redirect=/portal',
 }
 
 describe('loadResendConfig', () => {
@@ -73,10 +72,12 @@ describe('templates', () => {
     expect(claim.text).toContain(invite.claimUrl)
   })
 
-  test('an existing account gets a sign-in link, never a claim link', () => {
-    const existing = nomineeInviteEmail({ ...invite, mode: 'existing', claimUrl: null })
-    expect(existing.html).toContain(invite.signInUrl.replace(/&/g, '&amp;'))
-    expect(existing.text).not.toContain('/portal/claim/')
+  test('an existing account is told to sign in and connect through the link, not to set a password', () => {
+    const existing = nomineeInviteEmail({ ...invite, mode: 'existing' })
+    expect(existing.html).toContain(invite.claimUrl)
+    expect(existing.text).toContain(invite.claimUrl)
+    expect(existing.text).toMatch(/sign in/)
+    expect(existing.text).not.toMatch(/Set a password/)
   })
 
   test('tickets and team invites carry their links', () => {

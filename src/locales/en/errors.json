@@ -98,7 +98,9 @@
     "invalid": "This link is not valid. Ask the organizer for a new one.",
     "expired": "This link has expired. Ask the organizer for a new one.",
     "used": "This link was already used. Sign in with your email and password.",
-    "passwordTooShort": "Password must be at least 8 characters."
+    "passwordTooShort": "Password must be at least 8 characters.",
+    "signInRequired": "An account with this email already exists. Sign in to it, then open the link again.",
+    "wrongAccount": "This invite was sent to a different email address. Sign in with that account."
   },
   "profile": {
     "nameTooShort": "Name is too short.",

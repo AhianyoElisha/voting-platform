@@ -3,6 +3,7 @@ import { UNIQUE_INDEXES, createFakeDatabases, type FakeDatabases } from './fake-
 
 let fake: FakeDatabases
 const users = {
+  get: vi.fn(),
   list: vi.fn(),
   create: vi.fn(),
   updatePassword: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('node-appwrite/file', () => ({ InputFile: { fromBuffer: (b: Uint8Array, 
 import { TenantMismatchError, type TenantContext } from '../db'
 import type { EmailProvider } from '../email'
 import { createEvent } from '../events-server'
-import { ClaimError, claimInvite, claimUrl, inviteNominee } from '../nominee-invite-server'
+import { ClaimError, claimInvite, claimUrl, inviteNominee, linkInvite } from '../nominee-invite-server'
 import { NomineeError, createCategory, createNominee, setNomineePhoto, updateNominee } from '../nominees-server'
 import {
   NotOwnNomineeError,
@@ -47,7 +48,7 @@ const eventInput = {
   resultsVisibility: 'hidden',
 }
 
-const sentEmails: { to: string; claimUrl: string | null }[] = []
+const sentEmails: { to: string; claimUrl: string }[] = []
 const realEmail: EmailProvider = {
   name: 'test',
   async sendNomineeInvite(e) {
@@ -72,6 +73,12 @@ const noEmail: EmailProvider = {
   async sendTeamInvite() {
     return { sent: false, provider: 'none', reason: 'not_configured' }
   },
+}
+
+/** Invites with working email and returns the token from the nominee's inbox. */
+async function inviteToken(nomineeId: string, ctx: TenantContext = owner): Promise<string> {
+  await inviteNominee(ctx, nomineeId, { email: realEmail })
+  return sentEmails.at(-1)!.claimUrl.split('/').pop()!
 }
 
 let seedCount = 0
@@ -99,6 +106,7 @@ beforeEach(() => {
   })
   sentEmails.length = 0
   users.list.mockReset().mockResolvedValue({ total: 0, users: [] })
+  users.get.mockReset().mockImplementation(async (id: string) => ({ $id: id, email: 'ama@example.com' }))
   users.create.mockReset().mockImplementation(async (id: string) => ({ $id: id }))
   users.updatePassword.mockReset().mockResolvedValue({})
   users.delete.mockReset().mockResolvedValue({})
@@ -121,64 +129,47 @@ describe('inviteNominee', () => {
     const out = await inviteNominee(owner, nominee.$id, { email: realEmail, baseUrl: 'https://vote.example' })
     expect(users.create).toHaveBeenCalledTimes(1)
     expect(out.emailSent).toBe(true)
-    expect(out.claimUrl).toBeNull()
+    expect(out).not.toHaveProperty('claimUrl')
     expect(sentEmails).toHaveLength(1)
     expect(sentEmails[0].to).toBe('ama@example.com')
-    expect(sentEmails[0].claimUrl ?? '').toMatch(/^https:\/\/vote\.example\/portal\/claim\/[A-Za-z0-9_-]{32,}$/)
+    expect(sentEmails[0].claimUrl).toMatch(/^https:\/\/vote\.example\/portal\/claim\/[A-Za-z0-9_-]{32,}$/)
 
     const row = await fake.getDocument('voteapp', 'nominees', nominee.$id)
     expect(row.userId).toBeTruthy()
     expect(row.inviteTokenHash).toMatch(/^[a-f0-9]{64}$/)
     expect(row.inviteSentAt).toBeTruthy()
-    expect(JSON.stringify(row)).not.toContain((sentEmails[0].claimUrl ?? '').split('/').pop())
+    expect(JSON.stringify(row)).not.toContain(sentEmails[0].claimUrl.split('/').pop())
     expect(fake.dump('audit_logs').map((l) => l.action)).toContain('nominee.invite')
   })
 
-  test('hands the link back when email is not configured, without marking it sent', async () => {
+  test('a failed email is reported, and the link is never handed to the organizer', async () => {
     const { nominee } = await seed()
     const out = await inviteNominee(owner, nominee.$id, { email: noEmail })
     expect(out.emailSent).toBe(false)
-    expect(out.claimUrl).toMatch(/\/portal\/claim\//)
+    expect(JSON.stringify(out)).not.toContain('/portal/claim/')
     expect((await fake.getDocument('voteapp', 'nominees', nominee.$id)).inviteSentAt).toBeNull()
+    // Trying again still treats the account as ours, so the link sets its password.
+    expect((await inviteNominee(owner, nominee.$id, { email: realEmail })).mode).toBe('claim')
+    expect(users.create).toHaveBeenCalledTimes(1)
   })
 
-  test('an existing account is linked, never given a claim token, and cannot be password-reset', async () => {
+  test('a failed re-send leaves the link that did arrive working', async () => {
+    const { nominee } = await seed()
+    const token = await inviteToken(nominee.$id)
+    await inviteNominee(owner, nominee.$id, { email: noEmail })
+    await expect(claimInvite(token, 'password123')).resolves.toMatchObject({ nomineeId: nominee.$id })
+  })
+
+  test('an existing account is not linked by the invite, only emailed a link', async () => {
     users.list.mockResolvedValue({ total: 1, users: [{ $id: 'existing_user' }] })
     const { nominee } = await seed()
-    const out = await inviteNominee(owner, nominee.$id, { email: noEmail })
+    const out = await inviteNominee(owner, nominee.$id, { email: realEmail })
     expect(users.create).not.toHaveBeenCalled()
     expect(out.mode).toBe('existing')
-    expect(out.claimUrl).toBeNull()
     const row = await fake.getDocument('voteapp', 'nominees', nominee.$id)
-    expect(row.userId).toBe('existing_user')
-    expect(row.inviteTokenHash).toBeNull()
-    expect(row.claimedAt).toBeTruthy()
-    // Re-inviting cannot mint a token for it either.
-    await expect(inviteNominee(owner, nominee.$id, { email: noEmail })).rejects.toThrow(/alreadyClaimed/)
-    expect(users.updatePassword).not.toHaveBeenCalled()
-    const log = fake.dump('audit_logs').find((l) => l.action === 'nominee.invite')
-    expect(JSON.parse(log!.metadata as string)).toMatchObject({ mode: 'existing' })
-  })
-
-  test('the existing-account email says to sign in rather than carrying a link', async () => {
-    users.list.mockResolvedValue({ total: 1, users: [{ $id: 'existing_user' }] })
-    const { nominee } = await seed()
-    const modes: string[] = []
-    const spy: EmailProvider = {
-      name: 'spy',
-      async sendNomineeInvite(e) {
-        modes.push(`${e.mode}:${e.claimUrl ?? 'none'}:${e.signInUrl}`)
-        return { sent: true, provider: 'spy' }
-      },
-      async sendTickets() {
-        return { sent: false, provider: 'spy', reason: 'not_configured' }
-      },
-      async sendTeamInvite() {
-        return { sent: false, provider: 'spy', reason: 'not_configured' }
-      },
-    }
-    await inviteNominee(owner, nominee.$id, { email: spy, baseUrl: 'https://vote.example' })
-    expect(modes).toEqual(['existing:none:https://vote.example/login?redirect=/portal'])
+    expect(row.userId).toBeNull()
+    expect(row.claimedAt).toBeNull()
+    expect(await listOwnNominees('existing_user')).toEqual([])
   })
 
   test('refuses a nominee from another event before doing any work', async () => {
@@ -194,11 +185,10 @@ describe('inviteNominee', () => {
 
   test('re-inviting rotates the token so the old link dies', async () => {
     const { nominee } = await seed()
-    const first = await inviteNominee(owner, nominee.$id, { email: noEmail })
-    const second = await inviteNominee(owner, nominee.$id, { email: noEmail })
-    const oldToken = first.claimUrl!.split('/').pop()!
+    const oldToken = await inviteToken(nominee.$id)
+    const newToken = await inviteToken(nominee.$id)
     await expect(claimInvite(oldToken, 'password123')).rejects.toThrow(/invalid/)
-    await expect(claimInvite(second.claimUrl!.split('/').pop()!, 'password123')).resolves.toMatchObject({
+    await expect(claimInvite(newToken, 'password123')).resolves.toMatchObject({
       email: 'ama@example.com',
     })
   })
@@ -211,8 +201,7 @@ describe('inviteNominee', () => {
     await expect(inviteNominee(otherOrg, withEmail.nominee.$id, { email: noEmail })).rejects.toBeInstanceOf(
       TenantMismatchError
     )
-    const out = await inviteNominee(owner, withEmail.nominee.$id, { email: noEmail })
-    await claimInvite(out.claimUrl!.split('/').pop()!, 'password123')
+    await claimInvite(await inviteToken(withEmail.nominee.$id), 'password123')
     await expect(inviteNominee(owner, withEmail.nominee.$id, { email: noEmail })).rejects.toThrow(/alreadyClaimed/)
   })
 })
@@ -220,8 +209,7 @@ describe('inviteNominee', () => {
 describe('claimInvite', () => {
   test('sets the password, burns the token and audits', async () => {
     const { nominee } = await seed()
-    const { claimUrl: url } = await inviteNominee(owner, nominee.$id, { email: noEmail })
-    const token = url!.split('/').pop()!
+    const token = await inviteToken(nominee.$id)
     const result = await claimInvite(token, 'password123')
     expect(result.email).toBe('ama@example.com')
     expect(users.updatePassword).toHaveBeenCalledWith(expect.any(String), 'password123')
@@ -234,8 +222,7 @@ describe('claimInvite', () => {
 
   test('rejects short passwords, bad tokens and expired links', async () => {
     const { nominee } = await seed()
-    const { claimUrl: url } = await inviteNominee(owner, nominee.$id, { email: noEmail })
-    const token = url!.split('/').pop()!
+    const token = await inviteToken(nominee.$id)
     await expect(claimInvite(token, 'short')).rejects.toThrow(/passwordTooShort/)
     await expect(claimInvite('nope', 'password123')).rejects.toBeInstanceOf(ClaimError)
     await fake.updateDocument('voteapp', 'nominees', nominee.$id, { inviteExpiresAt: '2020-01-01T00:00:00Z' })
@@ -244,11 +231,66 @@ describe('claimInvite', () => {
   })
 })
 
+describe('linkInvite (the address already had an account)', () => {
+  const squatter = { $id: 'squatter' }
+
+  test("another organization's invite never opens a portal to whoever holds the account", async () => {
+    // An earlier invite whose email failed: the inviter gets no link to set the password with.
+    const { nominee: theirs } = await seed()
+    const first = await inviteNominee(owner, theirs.$id, { email: noEmail })
+    expect(JSON.stringify(first)).not.toContain('/portal/claim/')
+    // Someone else simply signed up with the nominee's address, which nothing verifies.
+    users.list.mockResolvedValue({ total: 1, users: [squatter] })
+    const { nominee } = await seed()
+    await inviteNominee(owner, nominee.$id, { email: realEmail })
+    expect(await listOwnNominees(squatter.$id)).toEqual([])
+    await expect(linkInvite('a-guessed-token-that-is-long', squatter.$id)).rejects.toThrow(/invalid/)
+  })
+
+  test('the emailed link connects the signed-in account once, without touching its password', async () => {
+    users.list.mockResolvedValue({ total: 1, users: [{ $id: 'existing_user' }] })
+    const { nominee } = await seed()
+    const token = await inviteToken(nominee.$id)
+    await expect(linkInvite(token, 'existing_user')).resolves.toEqual({ nomineeId: nominee.$id })
+    const row = await fake.getDocument('voteapp', 'nominees', nominee.$id)
+    expect(row).toMatchObject({ userId: 'existing_user', inviteTokenHash: null })
+    expect(row.claimedAt).toBeTruthy()
+    expect(users.updatePassword).not.toHaveBeenCalled()
+    expect((await listOwnNominees('existing_user')).map((n) => n.$id)).toEqual([nominee.$id])
+    await expect(linkInvite(token, 'existing_user')).rejects.toBeInstanceOf(ClaimError)
+    await expect(inviteNominee(owner, nominee.$id, { email: realEmail })).rejects.toThrow(/alreadyClaimed/)
+    const log = fake.dump('audit_logs').find((l) => l.action === 'nominee.claim')
+    expect(JSON.parse(log!.metadata as string)).toEqual({ mode: 'existing' })
+  })
+
+  test('refuses no session, another account, a password, an expired link and a replaced address', async () => {
+    users.list.mockResolvedValue({ total: 1, users: [{ $id: 'existing_user' }] })
+    const { nominee, event } = await seed()
+    const token = await inviteToken(nominee.$id)
+    await expect(linkInvite(token, null)).rejects.toThrow(/signInRequired/)
+    await expect(claimInvite(token, 'password123')).rejects.toThrow(/signInRequired/)
+    users.get.mockResolvedValueOnce({ $id: 'other', email: 'kofi@example.com' })
+    await expect(linkInvite(token, 'other')).rejects.toThrow(/wrongAccount/)
+    expect(users.updatePassword).not.toHaveBeenCalled()
+    expect((await fake.getDocument('voteapp', 'nominees', nominee.$id)).userId).toBeNull()
+    await updateNominee(owner, event.$id, nominee.$id, { email: 'efua@example.com' })
+    await expect(linkInvite(token, 'existing_user')).rejects.toThrow(/invalid/)
+    const again = await inviteToken(nominee.$id)
+    await fake.updateDocument('voteapp', 'nominees', nominee.$id, { inviteExpiresAt: '2020-01-01T00:00:00Z' })
+    await expect(linkInvite(again, 'existing_user')).rejects.toThrow(/expired/)
+  })
+
+  test('a link that sets a password cannot be used to connect another account', async () => {
+    const { nominee } = await seed()
+    const token = await inviteToken(nominee.$id)
+    await expect(linkInvite(token, 'existing_user')).rejects.toThrow(/invalid/)
+  })
+})
+
 describe('portal access (own row only)', () => {
   async function claimed() {
     const { nominee, event, category } = await seed()
-    const { claimUrl: url } = await inviteNominee(owner, nominee.$id, { email: noEmail })
-    await claimInvite(url!.split('/').pop()!, 'password123')
+    await claimInvite(await inviteToken(nominee.$id), 'password123')
     const row = await fake.getDocument('voteapp', 'nominees', nominee.$id)
     return { nominee: row, event, category, userId: row.userId as string }
   }
@@ -395,10 +437,10 @@ describe('organizer edits (updateNominee, setNomineePhoto)', () => {
 
   test('changing the email before claim drops the pending invite, so the old link dies', async () => {
     const { nominee, event } = await seed()
-    const { claimUrl: oldUrl } = await inviteNominee(owner, nominee.$id, { email: noEmail })
+    const oldToken = await inviteToken(nominee.$id)
     const updated = await updateNominee(owner, event.$id, nominee.$id, { email: 'efua@example.com' })
     expect(updated).toMatchObject({ email: 'efua@example.com', userId: null, inviteTokenHash: null })
-    await expect(claimInvite(oldUrl!.split('/').pop()!, 'password123')).rejects.toBeInstanceOf(ClaimError)
+    await expect(claimInvite(oldToken, 'password123')).rejects.toBeInstanceOf(ClaimError)
   })
 
   test('changing the email deletes the account the invite made for the old address', async () => {
@@ -434,8 +476,7 @@ describe('organizer edits (updateNominee, setNomineePhoto)', () => {
 
   test('after claim the email is the login and cannot change; other fields still can', async () => {
     const { nominee, event } = await seed()
-    const { claimUrl: url } = await inviteNominee(owner, nominee.$id, { email: noEmail })
-    await claimInvite(url!.split('/').pop()!, 'password123')
+    await claimInvite(await inviteToken(nominee.$id), 'password123')
     await expect(updateNominee(owner, event.$id, nominee.$id, { email: 'new@example.com' })).rejects.toThrow(
       /emailLocked/
     )

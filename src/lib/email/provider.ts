@@ -1,17 +1,17 @@
 /**
  * Transactional email boundary. Resend is the provider (decided 2026-11-12,
  * #32); `log` prints emails in development. Callers must still cope with
- * `sent: false` by offering another way to deliver the content.
+ * `sent: false`: tickets stay on their page and a team invite's link goes to
+ * the organizer, but a nominee's link never does (it proves the inbox).
  */
 export interface NomineeInviteEmail {
   to: string
   nomineeName: string
   eventTitle: string
   organizationName: string
-  /** `claim`: a new account, set a password via `claimUrl`. `existing`: the email already has an account; sign in as usual. */
+  /** `claim`: a new account; the link sets its password. `existing`: sign in to the account with this address, then the link connects it. */
   mode: 'claim' | 'existing'
-  claimUrl: string | null
-  signInUrl: string
+  claimUrl: string
 }
 
 export interface SendResult {

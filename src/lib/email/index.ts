@@ -8,7 +8,7 @@ class LogEmailProvider implements EmailProvider {
   readonly name = 'log'
   async sendNomineeInvite(email: NomineeInviteEmail): Promise<SendResult> {
     console.info(
-      `[email:log] nominee invite (${email.mode}) → ${email.to}\n  ${email.nomineeName}, ${email.eventTitle} (${email.organizationName})\n  ${email.claimUrl ?? email.signInUrl}`
+      `[email:log] nominee invite (${email.mode}) → ${email.to}\n  ${email.nomineeName}, ${email.eventTitle} (${email.organizationName})\n  ${email.claimUrl}`
     )
     return { sent: false, provider: this.name, reason: 'not_configured' }
   }

@@ -467,12 +467,12 @@ export default async function EventDetailPage({ params }: Props) {
                               eventId={event.$id}
                               nomineeId={n.$id}
                               hasEmail={!!n.email}
-                              state={n.claimedAt ? 'claimed' : n.inviteTokenHash ? 'sent' : 'none'}
+                              state={n.claimedAt ? 'claimed' : n.inviteSentAt ? 'sent' : 'none'}
                             />
                           ) : (
                             <span className="text-xs text-neutral-500">
                               {t(
-                                `web:events.nominees.inviteState.${n.claimedAt ? 'claimed' : n.inviteTokenHash ? 'sent' : 'none'}`
+                                `web:events.nominees.inviteState.${n.claimedAt ? 'claimed' : n.inviteSentAt ? 'sent' : 'none'}`
                               )}
                             </span>
                           )}
