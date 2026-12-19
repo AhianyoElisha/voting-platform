@@ -1,6 +1,13 @@
 import { formatPesewas } from '../../money'
-import type { CallbackResult, InitiateInput, InitiateResult, PaymentProvider, ProviderStatus } from '../provider'
-import { HubtelClient } from './client'
+import {
+  DebitOutcomeUnknownError,
+  type CallbackResult,
+  type InitiateInput,
+  type InitiateResult,
+  type PaymentProvider,
+  type ProviderStatus,
+} from '../provider'
+import { HubtelClient, HubtelHttpError } from './client'
 import { loadHubtelConfig, type HubtelConfig } from './config'
 import {
   NESTED_ACCEPTED,
@@ -35,14 +42,23 @@ export class HubtelPaymentProvider implements PaymentProvider {
 
   async initiate(input: InitiateInput): Promise<InitiateResult> {
     const amountCedis = formatPesewas(input.amount, '').trim()
-    const body = await this.client.receiveMobileMoney({
-      clientReference: input.paymentId,
-      amountCedis,
-      msisdn: input.payerPhone,
-      customerName: 'Voter',
-      description: input.description.slice(0, 100),
-      channel: channelForMsisdn(input.payerPhone),
-    })
+    let body: unknown
+    try {
+      body = await this.client.receiveMobileMoney({
+        clientReference: input.paymentId,
+        amountCedis,
+        msisdn: input.payerPhone,
+        customerName: 'Voter',
+        description: input.description.slice(0, 100),
+        channel: channelForMsisdn(input.payerPhone),
+      })
+    } catch (err) {
+      // No answer, or a 5xx: the request may have reached Hubtel. A 4xx is a refusal.
+      if (err instanceof HubtelHttpError && (err.status === null || err.status >= 500)) {
+        throw new DebitOutcomeUnknownError(err.message)
+      }
+      throw err
+    }
     const code = pickString(body, 'ResponseCode')
     if (!code || !NESTED_ACCEPTED.has(code)) {
       const message =
@@ -101,7 +117,13 @@ export class HubtelPaymentProvider implements PaymentProvider {
     return parseHubtelStatus(body, this.cfg.payloadShape)
   }
 
-  private toResult(verified: HubtelNormalized, raw: unknown): CallbackResult {
+  private toResult(verified: HubtelNormalized, raw: unknown): CallbackResult | null {
+    // A success is credited only with an amount the pipeline can compare with
+    // the payment (rule 6); without one it stays pending for a human.
+    if (verified.status === 'success' && verified.amountPesewas === null) {
+      console.error(`[hubtel] ${verified.clientReference}: success without an amount, not credited`)
+      return null
+    }
     return {
       provider: this.name,
       providerReference: verified.transactionId ?? `local_${verified.clientReference}`,

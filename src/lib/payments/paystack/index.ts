@@ -6,7 +6,8 @@ import type {
   PaymentProvider,
   ProviderStatus,
 } from '../provider'
-import { PaystackClient } from './client'
+import { DebitOutcomeUnknownError } from '../provider'
+import { PaystackClient, PaystackHttpError } from './client'
 import { loadPaystackConfig, type PaystackConfig } from './config'
 import {
   localPhone,
@@ -50,14 +51,21 @@ export class PaystackPaymentProvider implements PaymentProvider {
   async initiate(input: InitiateInput): Promise<InitiateResult> {
     const provider = providerForMsisdn(input.payerPhone)
     if (!provider) throw new Error('Paystack: unsupported mobile network for this number')
-    const { body } = await this.client.chargeMobileMoney({
-      reference: input.paymentId,
-      amount: input.amount,
-      email: `${input.paymentId}@${this.cfg.customerEmailDomain}`,
-      phone: localPhone(input.payerPhone),
-      provider,
-      metadata: { payment_id: input.paymentId, description: input.description.slice(0, 100) },
-    })
+    let body: unknown
+    try {
+      ;({ body } = await this.client.chargeMobileMoney({
+        reference: input.paymentId,
+        amount: input.amount,
+        email: `${input.paymentId}@${this.cfg.customerEmailDomain}`,
+        phone: localPhone(input.payerPhone),
+        provider,
+        metadata: { payment_id: input.paymentId, description: input.description.slice(0, 100) },
+      }))
+    } catch (err) {
+      // No answer, or a 5xx: the charge may have reached Paystack. Never treat that as a refusal.
+      if (err instanceof PaystackHttpError) throw new DebitOutcomeUnknownError(err.message)
+      throw err
+    }
     return { providerReference: input.paymentId, ...this.nextStep(body) }
   }
 

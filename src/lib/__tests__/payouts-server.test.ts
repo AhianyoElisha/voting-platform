@@ -130,6 +130,30 @@ describe('requestPayout', () => {
     expect((await balanceFor(owner)).credits + (await balanceFor(owner)).debits).toBe(3500)
   })
 
+  test('a payout whose lock lapsed during the balance read is refused as busy and debits nothing', async () => {
+    const { payout } = await request(owner, '100')
+    await decidePayout('admin1', payout.$id, 'approved')
+    const original = fake.listDocuments.getMockImplementation()!
+    let stolen = false
+    fake.listDocuments.mockImplementation(async (...args: Parameters<typeof original>) => {
+      if (args[1] === 'ledger_entries' && !stolen) {
+        // A slow read: our lease expires and another admin reclaims the lock.
+        stolen = true
+        await fake.deleteDocument('voteapp', 'payout_locks', 'org1')
+        await fake.createDocument('voteapp', 'payout_locks', 'org1', {
+          organizationId: 'org1',
+          holder: 'admin2',
+          expiresAt: new Date(Date.now() + 10 * PAYOUT_LOCK_TTL_MS).toISOString(),
+        })
+      }
+      return original(...args)
+    })
+    await expect(markPayoutPaid('admin1', payout.$id)).rejects.toThrow(/busy/)
+    expect(fake.dump('ledger_entries').filter((l) => l.type === 'payout_debit')).toHaveLength(0)
+    expect((await fake.getDocument('voteapp', 'payouts', payout.$id)).status).toBe('approved')
+    expect(fake.dump('payout_locks')).toMatchObject([{ holder: 'admin2' }])
+  })
+
   test('refuses bad amounts, below the minimum, staff, and never touches the ledger', async () => {
     await expect(request(owner, '0')).rejects.toThrow(/amountInvalid/)
     await expect(request(owner, 'abc')).rejects.toThrow(/amountInvalid/)

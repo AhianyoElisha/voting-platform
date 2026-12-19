@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { PaymentProviderNotConfiguredError, getPaymentProvider } from '../payments'
+import { DebitOutcomeUnknownError, PaymentProviderNotConfiguredError, getPaymentProvider } from '../payments'
 import { HubtelPaymentProvider } from '../payments/hubtel'
 import { HubtelClient, HubtelHttpError } from '../payments/hubtel/client'
 import { HubtelConfigError, loadHubtelConfig, type HubtelConfig } from '../payments/hubtel/config'
@@ -240,5 +240,28 @@ describe('HubtelPaymentProvider', () => {
     statusAnswer = () => jsonResponse({ responseCode: '0000', data: { status: 'Unpaid', clientReference: 'pay_1' } })
     expect(await provider.checkStatus({ providerReference: 'x', clientReference: 'pay_1' })).toBe('pending')
     expect(await provider.verifiedResult('pay_1')).toBeNull()
+  })
+
+  test('a success without an amount is never credited: no result, so the payment stays pending', async () => {
+    const { amount: _amount, ...noAmount } = paidStatus('pay_1').data
+    statusAnswer = () => jsonResponse({ responseCode: '0000', data: noAmount })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await provider.verifiedResult('pay_1')).toBeNull()
+    const callback = JSON.stringify({ ResponseCode: '0000', Data: { ClientReference: 'pay_1' } })
+    expect(await provider.verifyCallback(new Headers(), callback)).toBeNull()
+  })
+
+  test('initiate with no answer, or a 5xx, is an unknown outcome; a 4xx is a refusal', async () => {
+    const input = { paymentId: 'pay_1', amount: 150, payerPhone: '233241234567', description: 'x' }
+    receiveAnswer = () => jsonResponse({ error: 'down' }, 502)
+    await expect(provider.initiate(input)).rejects.toBeInstanceOf(DebitOutcomeUnknownError)
+    receiveAnswer = () => {
+      throw new Error('aborted')
+    }
+    await expect(provider.initiate(input)).rejects.toBeInstanceOf(DebitOutcomeUnknownError)
+    receiveAnswer = () => jsonResponse({ error: 'bad request' }, 400)
+    const refused = await provider.initiate(input).catch((err) => err)
+    expect(refused).toBeInstanceOf(HubtelHttpError)
+    expect(refused).not.toBeInstanceOf(DebitOutcomeUnknownError)
   })
 })

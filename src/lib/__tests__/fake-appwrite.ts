@@ -123,6 +123,8 @@ export function createFakeDatabases(uniqueIndexes: Record<string, string[][]> = 
     listDocuments: vi.fn(async (_db: string, table: string, queries: string[] = []) => {
       let list = [...rows(table).values()]
       let limit = 25
+      let cursor: string | null = null
+      const orders: { key: string; dir: number }[] = []
       for (const q of parse(queries)) {
         if (q.method === 'equal') {
           const values = q.values ?? []
@@ -141,15 +143,27 @@ export function createFakeDatabases(uniqueIndexes: Record<string, string[][]> = 
           const v = String(q.values?.[0] ?? '')
           list = list.filter((r) => String(r[q.attribute!] ?? '').startsWith(v))
         } else if (q.method === 'cursorAfter') {
-          const at = list.findIndex((r) => r.$id === q.values?.[0])
-          list = at === -1 ? [] : list.slice(at + 1)
+          cursor = String(q.values?.[0])
         } else if (q.method === 'limit') {
           limit = Number(q.values?.[0] ?? 25)
         } else if (q.method === 'orderAsc' || q.method === 'orderDesc') {
-          const dir = q.method === 'orderAsc' ? 1 : -1
-          const key = q.attribute!
-          list.sort((a, b) => (a[key]! > b[key]! ? dir : a[key]! < b[key]! ? -dir : 0))
+          orders.push({ key: q.attribute!, dir: q.method === 'orderAsc' ? 1 : -1 })
         }
+      }
+      // As Appwrite: the first order is the primary key, whatever the query order;
+      // the cursor applies to the sorted list.
+      if (orders.length > 0) {
+        list.sort((a, b) => {
+          for (const { key, dir } of orders) {
+            if (a[key]! > b[key]!) return dir
+            if (a[key]! < b[key]!) return -dir
+          }
+          return 0
+        })
+      }
+      if (cursor !== null) {
+        const at = list.findIndex((r) => r.$id === cursor)
+        list = at === -1 ? [] : list.slice(at + 1)
       }
       const total = list.length
       list = list.slice(0, limit)

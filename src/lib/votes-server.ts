@@ -14,6 +14,7 @@ import {
 import { FeesNotConfiguredError, effectiveCommissionBps, settleWithProviderFee, splitAmount } from './fees'
 import { findNomineeByCode } from './nominee-code'
 import {
+  DebitOutcomeUnknownError,
   PaymentProviderNotConfiguredError,
   getPaymentProvider,
   type CallbackResult,
@@ -65,6 +66,7 @@ export type VoteProblem =
   | 'feesNotConfigured'
   | 'providerNotConfigured'
   | 'providerFailed'
+  | 'providerUncertain'
   | 'rateLimited'
   | 'otpInvalid'
   | 'otpRejected'
@@ -270,7 +272,10 @@ export async function initiateVotePayment(
  * stores the provider's reference. Shared by votes and tickets.
  *
  * If the provider refuses, no debit started and the payment is marked
- * `failed`. If the provider accepted but the reference could not be stored,
+ * `failed`. If no answer came back (`DebitOutcomeUnknownError`: a timeout, a
+ * dropped connection, a 5xx), the debit may be under way, so the payment
+ * stays `pending` for the callback or reconciliation to settle, and the payer
+ * is told not to pay again. If the provider accepted but the reference could not be stored,
  * the payment must stay `pending`: a callback can still match it by client
  * reference, and reconciliation re-checks it by payment id.
  */
@@ -289,6 +294,10 @@ export async function startProviderDebit(
       description,
     })
   } catch (err) {
+    if (err instanceof DebitOutcomeUnknownError) {
+      console.error(`[payments] ${payment.$id}: no answer from the provider, left pending`, err)
+      throw new VoteError('providerUncertain')
+    }
     await databases
       .updateDocument(db(), APPWRITE.TABLES.PAYMENTS, payment.$id, {
         status: 'failed',
@@ -811,23 +820,57 @@ export function applyLatePaymentPolicy(_round: Pick<RoundDoc, 'status'>): void {
 
 // ─── Reconciliation (rule 5) ───────────────────────────────────
 
+/** Most stale payments one reconciliation run checks. */
+export const RECONCILE_MAX_PER_RUN = 500
+/** A run stops starting new checks after this long, well inside the function timeout. */
+export const RECONCILE_TIME_BUDGET_MS = 240_000
+const RECONCILE_PAGE = 100
+
+/**
+ * Newest stale payments first, read a page at a time: payments the provider
+ * still calls pending (or no longer knows) sink to the end, so a pile of them
+ * can never hide a newer payment that has settled.
+ */
+async function* stalePendingPayments(providerName: string, cutoff: string): AsyncGenerator<Doc<PaymentDoc>> {
+  const { databases } = createAdminClient()
+  let cursor: string | null = null
+  for (;;) {
+    const page: Models.DocumentList<Doc<PaymentDoc>> = await withRetry(() =>
+      databases.listDocuments<Doc<PaymentDoc>>(db(), APPWRITE.TABLES.PAYMENTS, [
+        Query.equal('status', ['pending']),
+        // Only this provider's payments: another provider's ids mean nothing to its status API.
+        Query.equal('provider', [providerName]),
+        Query.lessThan('$createdAt', cutoff),
+        Query.orderDesc('$createdAt'),
+        Query.orderDesc('$id'),
+        Query.limit(RECONCILE_PAGE),
+        ...(cursor ? [Query.cursorAfter(cursor)] : []),
+      ])
+    )
+    yield* page.documents
+    if (page.documents.length < RECONCILE_PAGE) return
+    cursor = page.documents[page.documents.length - 1].$id
+  }
+}
+
 export async function reconcilePendingPayments(
-  opts: { provider?: PaymentProvider; olderThanMs?: number; now?: Date; limit?: number } = {}
+  opts: {
+    provider?: PaymentProvider
+    olderThanMs?: number
+    now?: Date
+    limit?: number
+    timeBudgetMs?: number
+    clock?: () => number
+  } = {}
 ): Promise<{ checked: number; confirmed: number; failed: number; skipped: number; errors: number }> {
   const provider = opts.provider ?? getPaymentProvider()
   const cutoff = new Date((opts.now ?? new Date()).getTime() - (opts.olderThanMs ?? 10 * 60 * 1000)).toISOString()
-  const { databases } = createAdminClient()
-  const stale = await withRetry(() =>
-    databases.listDocuments<Doc<PaymentDoc>>(db(), APPWRITE.TABLES.PAYMENTS, [
-      Query.equal('status', ['pending']),
-      // Only this provider's payments: another provider's ids mean nothing to its status API.
-      Query.equal('provider', [provider.name]),
-      Query.lessThan('$createdAt', cutoff),
-      Query.limit(opts.limit ?? 100),
-    ])
-  )
+  const limit = opts.limit ?? RECONCILE_MAX_PER_RUN
+  const clock = opts.clock ?? Date.now
+  const deadline = clock() + (opts.timeBudgetMs ?? RECONCILE_TIME_BUDGET_MS)
   const totals = { checked: 0, confirmed: 0, failed: 0, skipped: 0, errors: 0 }
-  for (const payment of stale.documents) {
+  for await (const payment of stalePendingPayments(provider.name, cutoff)) {
+    if (totals.checked >= limit || clock() >= deadline) break
     totals.checked += 1
     try {
       // One status call per payment: adapters that can return the verified

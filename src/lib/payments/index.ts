@@ -5,6 +5,8 @@ import { PAYSTACK_PROVIDER_NAME, PaystackPaymentProvider } from './paystack'
 import { PaystackConfigError } from './paystack/config'
 import type { PaymentProvider } from './provider'
 
+export { DebitOutcomeUnknownError } from './provider'
+
 export type {
   CallbackResult,
   InitiateInput,

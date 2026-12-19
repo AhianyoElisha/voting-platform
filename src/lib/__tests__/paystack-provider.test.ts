@@ -11,7 +11,7 @@ vi.mock('../appwrite-server', () => ({
 import type { TenantContext } from '../db'
 import { createEvent, setEventStatus } from '../events-server'
 import { createCategory, createNominee } from '../nominees-server'
-import { PaymentProviderNotConfiguredError, getPaymentProvider } from '../payments'
+import { DebitOutcomeUnknownError, PaymentProviderNotConfiguredError, getPaymentProvider } from '../payments'
 import { handleProviderCallback } from '../payments/callback'
 import { PaystackPaymentProvider } from '../payments/paystack'
 import { PaystackClient, type FetchLike } from '../payments/paystack/client'
@@ -188,6 +188,24 @@ describe('initiate', () => {
       unsupported.provider.initiate({ paymentId: 'p', amount: 100, payerPhone: '233311234567', description: 'x' })
     ).rejects.toThrow(/unsupported/)
     expect(unsupported.calls).toHaveLength(0)
+  })
+
+  test('no answer or a 5xx is an unknown outcome, never a refusal, and the charge is never resent', async () => {
+    const input = { paymentId: 'p', amount: 100, payerPhone: '233241234567', description: 'x' }
+    const down = providerWith(() => ({ status: 503, body: { status: false } }))
+    await expect(down.provider.initiate(input)).rejects.toBeInstanceOf(DebitOutcomeUnknownError)
+    expect(down.calls).toHaveLength(1)
+    const silent = new PaystackPaymentProvider(
+      cfg,
+      new PaystackClient(
+        cfg,
+        async () => {
+          throw new Error('The operation was aborted')
+        },
+        async () => {}
+      )
+    )
+    await expect(silent.initiate(input)).rejects.toBeInstanceOf(DebitOutcomeUnknownError)
   })
 })
 
@@ -395,5 +413,40 @@ describe('pipeline with Paystack', () => {
     const totals = await reconcilePendingPayments({ provider, olderThanMs: -60_000 })
     expect(totals).toMatchObject({ confirmed: 1, failed: 1 })
     expect(fake.dump('votes')).toHaveLength(1)
+  })
+
+  test('a charge that timed out stays pending, the payer is told not to pay again, and reconciliation credits it', async () => {
+    const { nominee } = await seedLiveEvent()
+    let chargeDown = true
+    const { provider } = providerWith((call) => {
+      if (call.url.endsWith('/charge')) {
+        return chargeDown ? { status: 504, body: null } : { body: { status: true, data: { status: 'pay_offline' } } }
+      }
+      const ref = call.url.split('/').pop()!
+      return { body: verifyBody(ref, 'success') }
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const err = await initiateVotePayment(
+      { code: nominee.code, quantity: 10, phone: '0241234567' },
+      { provider, now: NOW }
+    ).catch((e) => e)
+    expect(err).toBeInstanceOf(VoteError)
+    expect(err.problem).toBe('providerUncertain')
+    const [payment] = fake.dump('payments')
+    expect(payment.status).toBe('pending')
+
+    chargeDown = false
+    const totals = await reconcilePendingPayments({ provider, olderThanMs: -60_000 })
+    expect(totals).toMatchObject({ checked: 1, confirmed: 1 })
+    expect(fake.dump('votes')).toHaveLength(1)
+  })
+
+  test('a refused charge is still marked failed', async () => {
+    const { nominee } = await seedLiveEvent()
+    const { provider } = providerWith(() => ({ status: 400, body: { status: false, message: 'Invalid phone' } }))
+    await expect(
+      initiateVotePayment({ code: nominee.code, quantity: 10, phone: '0241234567' }, { provider, now: NOW })
+    ).rejects.toThrow(/providerFailed/)
+    expect(fake.dump('payments')[0].status).toBe('failed')
   })
 })

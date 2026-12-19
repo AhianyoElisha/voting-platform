@@ -55,6 +55,8 @@ export const MESSAGES = {
     'Your network needs an SMS code for this payment, which cannot be entered here. You have not been charged. Please vote on the website instead.',
   unavailable: 'Voting is temporarily unavailable. Please try again later.',
   paymentFailed: 'The payment could not be started. Please try again.',
+  paymentUncertain:
+    'We could not confirm the payment started. If a prompt comes, approve it. Do not pay again for a few minutes.',
   phoneInvalid: 'This number cannot be used for mobile money.',
   tooMany: 'Too many attempts from this number. Please wait a minute and dial again.',
   notOpen: 'Voting is not open for this event right now.',
@@ -164,10 +166,11 @@ export function initiatedNeedsOtp(): MenuResult {
   return { reply: MESSAGES.otpUnsupported, state: { step: 'done' }, end: true }
 }
 
-/** After a failed `initiate` action. The session always ends; nothing is pending. */
+/** After a failed `initiate` action. The session always ends; nothing is pending unless the provider never answered. */
 export function initiateFailed(problem: VoteProblem | 'unknown'): MenuResult {
   if (problem === 'phoneInvalid') return { reply: MESSAGES.phoneInvalid, state: { step: 'done' }, end: true }
   if (problem === 'providerFailed') return { reply: MESSAGES.paymentFailed, state: { step: 'done' }, end: true }
+  if (problem === 'providerUncertain') return { reply: MESSAGES.paymentUncertain, state: { step: 'done' }, end: true }
   if (problem === 'rateLimited') return { reply: MESSAGES.tooMany, state: { step: 'done' }, end: true }
   if (problem === 'priceChanged') return { reply: MESSAGES.priceChanged, state: { step: 'done' }, end: true }
   if (

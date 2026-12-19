@@ -1,11 +1,14 @@
-import { Query } from 'node-appwrite'
+import { ID, Query, type Models } from 'node-appwrite'
+import { createAdminClient } from './appwrite-server'
 import { writeAuditLog } from './audit'
 import { APPWRITE, moraleCandidatesEnabledOnPlatform } from './constants'
 import {
   createTenantDocument,
+  databaseId,
   getOrganization,
   getTenantDocument,
   listTenantDocuments,
+  runInTransaction,
   updateTenantDocument,
   type TenantContext,
 } from './db'
@@ -15,7 +18,7 @@ import { focusColumns, focusOf, parsePhotoFocus, sameFocus } from './photo-focus
 import { storeNomineePhoto } from './portal-server'
 import { nextOpenRound } from './rounds-server'
 import { assertCanManage, canManage } from './tenant'
-import type { CategoryDoc, EventDoc, MembershipRole, NomineeDoc, RoundEntryDoc } from './types'
+import type { CategoryDoc, EventDoc, MembershipRole, NomineeDoc, RoundEntryDoc, TenantDoc } from './types'
 
 /**
  * Categories and nominees (PRD 5.2) and morale candidates (PRD 5.4a, behind
@@ -121,6 +124,44 @@ function isConflict(err: unknown): boolean {
 }
 
 /**
+ * A morale candidate and its audit row commit together (rule 3a): there is
+ * never one without the other. A code collision fails the whole commit with
+ * a 409, which the caller retries with a new code.
+ */
+async function createMoraleNominee(
+  ctx: TenantContext,
+  data: Omit<NomineeDoc, keyof TenantDoc>,
+  nomineeId: string
+): Promise<NomineeDoc & Models.Document> {
+  const { databases } = createAdminClient()
+  await runInTransaction(async (tx) => {
+    await databases.createDocument(
+      databaseId(),
+      APPWRITE.TABLES.NOMINEES,
+      nomineeId,
+      { ...data, organizationId: ctx.organizationId },
+      undefined,
+      tx
+    )
+    await databases.createDocument(
+      databaseId(),
+      APPWRITE.TABLES.AUDIT_LOGS,
+      ID.unique(),
+      {
+        actorId: ctx.userId,
+        organizationId: ctx.organizationId,
+        action: 'nominee.create_morale',
+        target: `nominees/${nomineeId}`,
+        metadata: JSON.stringify({ eventId: data.eventId, categoryId: data.categoryId, name: data.name }),
+      },
+      undefined,
+      tx
+    )
+  })
+  return getTenantDocument<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, nomineeId)
+}
+
+/**
  * Creates the nominee with a platform-wide unique code and an entry in the
  * event's next open round: round 1 until it closes, then the lowest-numbered
  * round that is not closed, where they start at zero like everyone else
@@ -164,44 +205,32 @@ export async function createNominee(
   let nominee: NomineeDoc | null = null
   for (let attempt = 0; attempt < 3 && !nominee; attempt++) {
     const code = await allocateNomineeCode(isNomineeCodeTaken)
+    const data: Omit<NomineeDoc, keyof TenantDoc> = {
+      eventId: event.$id,
+      categoryId: category.$id,
+      name,
+      code,
+      photoUrl: null,
+      bio,
+      status: 'active',
+      isMorale,
+      userId: null,
+      profileCompletedAt: null,
+      email,
+      inviteTokenHash: null,
+      inviteExpiresAt: null,
+      inviteSentAt: null,
+      claimedAt: null,
+    }
     try {
-      nominee = await createTenantDocument<NomineeDoc>(
-        ctx,
-        APPWRITE.TABLES.NOMINEES,
-        {
-          eventId: event.$id,
-          categoryId: category.$id,
-          name,
-          code,
-          photoUrl: null,
-          bio,
-          status: 'active',
-          isMorale,
-          userId: null,
-          profileCompletedAt: null,
-          email,
-          inviteTokenHash: null,
-          inviteExpiresAt: null,
-          inviteSentAt: null,
-          claimedAt: null,
-        },
-        input.documentId
-      )
+      nominee = isMorale
+        ? await createMoraleNominee(ctx, data, input.documentId ?? ID.unique())
+        : await createTenantDocument<NomineeDoc>(ctx, APPWRITE.TABLES.NOMINEES, data, input.documentId)
     } catch (err) {
       if (!isConflict(err)) throw err
     }
   }
   if (!nominee) throw new NomineeError('codeExhausted')
-
-  if (isMorale) {
-    await writeAuditLog({
-      actorId: ctx.userId,
-      organizationId: ctx.organizationId,
-      action: 'nominee.create_morale',
-      target: `nominees/${nominee.$id}`,
-      metadata: { eventId: event.$id, categoryId: category.$id, name },
-    })
-  }
 
   // Round 1 while it is open; after that, the next round that is not closed (decision #30).
   const round = await nextOpenRound(ctx, event.$id)

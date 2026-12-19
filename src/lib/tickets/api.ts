@@ -11,7 +11,7 @@ export function ticketErrorResponse(err: unknown, t: (key: string) => string): N
       err.problem === 'providerNotConfigured' ||
       err.problem === 'ticketsNotConfigured'
         ? 503
-        : err.problem === 'providerFailed'
+        : err.problem === 'providerFailed' || err.problem === 'providerUncertain'
           ? 502
           : err.problem === 'rateLimited'
             ? 429

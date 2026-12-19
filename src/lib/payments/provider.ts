@@ -8,6 +8,20 @@
  * - Only a result from `verifyCallback` (signature checked) or `checkStatus`
  *   may move a Payment to `success` (rule 2). Nothing else does.
  */
+/**
+ * Thrown by `initiate` when the request may have reached the provider but no
+ * answer came back (a timeout, a dropped connection, a 5xx). The debit may be
+ * under way, so the payment must stay `pending` for a callback or
+ * reconciliation to settle; a plain `Error` means the provider refused and
+ * nothing was debited.
+ */
+export class DebitOutcomeUnknownError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'DebitOutcomeUnknownError'
+  }
+}
+
 export interface InitiateInput {
   paymentId: string
   /** Pesewas. */

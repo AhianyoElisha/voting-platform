@@ -5,7 +5,7 @@ import { writeAuditLog } from './audit'
 import { APPWRITE, payoutMinimumPesewas } from './constants'
 import { databaseId, getTenantDocument, listTenantDocuments, runInTransaction, type TenantContext } from './db'
 import { balanceFor } from './ledger-server'
-import { LOCK_TTL_MS, LockBusyError, withLock } from './locks-server'
+import { LOCK_TTL_MS, LockBusyError, withLock, type LockLease } from './locks-server'
 import { InvalidAmountError, cedisToPesewas, isPesewas } from './money'
 import { normalizeGhanaPhone } from './phone'
 import { assertCanManage } from './tenant'
@@ -202,11 +202,12 @@ export const PAYOUT_LOCK_TTL_MS = LOCK_TTL_MS
 export async function withPayoutLock<T>(
   organizationId: string,
   holder: string,
-  fn: () => Promise<T>,
-  now = new Date()
+  fn: (lease: LockLease) => Promise<T>,
+  now = new Date(),
+  clock?: () => number
 ): Promise<T> {
   try {
-    return await withLock(organizationId, organizationId, holder, fn, now)
+    return await withLock(organizationId, organizationId, holder, fn, now, clock)
   } catch (err) {
     if (err instanceof LockBusyError) throw new PayoutError('busy')
     throw err
@@ -273,7 +274,7 @@ export async function markPayoutPaid(
   const { databases } = createAdminClient()
   const now = new Date().toISOString()
   try {
-    await withPayoutLock(payout.organizationId, adminUserId, () =>
+    await withPayoutLock(payout.organizationId, adminUserId, (lease) =>
       runInTransaction(async (tx) => {
         const fresh = await databases.getDocument<Doc<PayoutDoc>>(db(), APPWRITE.TABLES.PAYOUTS, id, [], tx)
         if (fresh.status !== 'approved') throw new PayoutError('badTransition')
@@ -282,6 +283,9 @@ export async function markPayoutPaid(
         // are irrelevant here; only what has actually been paid out counts.
         const balance = await balanceFor(ctx)
         if (balance.credits + balance.debits < payout.amount) throw new Insufficient()
+        // The balance read can be slow on a large organization: if the lock lapsed
+        // meanwhile, another payout may have passed the same check, so stop here.
+        await lease.assertHeld()
         await databases.createDocument<Doc<LedgerEntryDoc>>(
           db(),
           APPWRITE.TABLES.LEDGER_ENTRIES,

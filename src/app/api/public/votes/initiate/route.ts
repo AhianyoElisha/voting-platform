@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       const status =
         err.problem === 'feesNotConfigured' || err.problem === 'providerNotConfigured'
           ? 503
-          : err.problem === 'providerFailed'
+          : err.problem === 'providerFailed' || err.problem === 'providerUncertain'
             ? 502
             : err.problem === 'rateLimited'
               ? 429
